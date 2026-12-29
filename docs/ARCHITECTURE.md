@@ -270,7 +270,9 @@ GET  /api/jobs/:id          -> Transcription, chờ đến khi xong
 - `makePdf` tự vẽ lại sheet, mỗi dòng một SVG, để ngắt trang giữa các dòng. Sheet trên màn hình phải vẽ cả bài trong một SVG, vì cách kia làm hỏng việc kéo nốt.
 - `toAbc` viết bè phụ của tay phải thành bè thứ hai trên cùng khuông, khi nó không cùng nhịp với giai điệu.
 - Nghe lại phải dùng `toPlayback`, không dùng phần phát nhạc có sẵn của abcjs. Khi một nốt có dấu thăng giáng được nối qua vạch nhịp, abcjs quên dấu đó ở các nốt sau và đánh sai.
-- abcjs vẽ dấu `%` trong tên bài bằng ký tự rộng `％`. `makePdf` phải đổi lại thành `%`, giống với ♭ và ♯.
+- Web và `makePdf` tự viết tên bài và tác giả, không để abcjs viết. abcjs vẽ tên dài tràn ra ngoài trang, và đổi `%` thành ký tự rộng `％`. Tên có ký tự mà font không có, như tiếng Nhật hay emoji, vào PDF dưới dạng hình.
+- `makePdf` nạp font của PDF vào trang trước khi vẽ. abcjs đo chữ bằng font đang có, nên thiếu font thì chữ lệch chỗ. Đó là lý do tên bài ở bản thử lệch sang phải.
+- `lib/drawing.ts` tự chọn chỗ xuống dòng, khoảng bốn ô một dòng. Chỉ cần một ô dày nốt là abcjs chia dòng lung tung. Phần này đọc `tune.explanation`, thứ abcjs không ghi trong tài liệu, nên phải kiểm lại khi nâng phiên bản.
 - `makePdf` ghi dấu giáng và thăng của hợp âm bằng `b` và `#`. abcjs đổi chúng sang ♭ và ♯, font trong PDF không có hai ký hiệu đó, và `Bb` in ra thành `B`. Phải có test cho lỗi này, vì sheet vẫn trông bình thường.
 - File được tách tiếng trong trình duyệt, vì Cloudflare gói miễn phí chỉ cho mỗi lần gửi 100 MB. WAV khoảng 5,3 MB mỗi phút, nên mỗi bài dài tối đa 15 phút. 44,1 kHz là tốc độ Transkun cần.
 
@@ -283,6 +285,7 @@ GET  /api/jobs/:id          -> Transcription, chờ đến khi xong
 | Nghe cả hai tay piano | [Transkun](https://github.com/Yujia-Yan/Transkun) 2.0.1, khoảng 51 MB kèm sẵn model | MIT |
 | Chạy AI | [Hugging Face ZeroGPU](https://huggingface.co/docs/hub/spaces-zerogpu), Gradio | dịch vụ miễn phí; Gradio theo Apache-2.0 |
 | Vẽ khuông nhạc, phát thử | [abcjs](https://docs.abcjs.net) 6.7 | MIT |
+| Tiếng piano khi nghe lại | [Salamander Grand Piano](https://archive.org/details/SalamanderGrandPianoV3) của Alexander Holm, 30 file mp3 qua gói `@audio-samples/piano-mp3-velocity8` | CC BY 3.0, phải ghi tên tác giả trên trang |
 | Tạo PDF | [jsPDF](https://github.com/parallax/jsPDF) và [svg2pdf.js](https://github.com/yWorks/svg2pdf.js), font Noto Serif | MIT, font theo OFL |
 | Tách tiếng khỏi file | [Mediabunny](https://mediabunny.dev) | MPL-2.0 |
 | Tải YouTube | [yt-dlp](https://github.com/yt-dlp/yt-dlp) kèm `yt-dlp-ejs` và ffmpeg | Unlicense; ffmpeg có giấy phép riêng |
@@ -298,7 +301,7 @@ Vì sao SheetSage2: một model cho cả giai điệu, hợp âm, nhịp và gi�
 Theo ảnh trang Mintlify mà người dùng gửi ngày 29/12, bản lưu ở `prototype/samples/web-style.png`. Chỉ lấy phong cách. Không chép logo, hình vẽ hay chữ của họ.
 
 - **Nền trắng, nhiều khoảng trống.** Cột giữa có hai đường kẻ dọc mảnh, các phần ngăn nhau bằng đường kẻ ngang mảnh. Không dùng bóng đậm.
-- **Màu**: chữ và nút chính `#08090a`, chữ phụ `#717d79`, nền thẻ `#faf8f5`, nền xanh nhạt `#ebf5f1`. Xanh lá chỉ dành cho mục đang chọn và nốt đang phát.
+- **Màu**: chữ và nút chính `#08090a`, chữ phụ `#66716d`, đậm hơn ảnh mẫu một chút để chữ nhỏ dễ đọc, nền thẻ `#faf8f5`, nền xanh nhạt `#ebf5f1`. Xanh lá chỉ dành cho mục đang chọn và nốt đang phát.
 - **Chữ**: tên trang và tên bài dùng Noto Serif, cùng font với PDF. Còn lại dùng Inter. Cả hai có đủ dấu tiếng Việt.
 - **Tiêu đề hai câu**: câu đầu đen, câu sau xám, có một vạch xanh ngắn ở lề trái.
 - **Nút**: góc bo nhỏ. Nút chính nền đen chữ trắng có dấu `›`, nút phụ nền trắng viền mảnh.
@@ -363,6 +366,12 @@ Với chính bài đó, chạy `packages/score`, không chỉnh tay chỗ nào:
 - Hai trong ba ô nhịp lạ và ranh giới các đoạn `8va` ra đúng như bản chỉnh tay.
 - Ô nhịp lạ thứ ba thì chưa. SheetSage2 đặt vạch nhịp muộn một phách từ đó, nên ba ô cuối lệch một phách. Nốt vẫn đúng, và lệnh `shiftBarlines` ở bước 6 sửa được.
 
+Trang web ở bước 4, chạy bản đã build trong Chrome trên Mac, ở ba cỡ màn hình:
+
+- Nốt xanh trên sheet đúng là nốt đang phát, ở mọi chỗ đã so với `toPlayback`, cả với bài đã thử.
+- Tiếng đàn không bị vỡ và không bị ngắt, kể cả khi tab nằm ở nền.
+- Tạo PDF mất dưới 0,3 giây, file nặng 0,15 đến 0,3 MB. Không dòng nhạc nào bị cắt giữa hai trang.
+
 Bằng cách đọc nguồn gốc:
 
 - SheetSage2 không nghe được tay trái. Nó chỉ có tám loại kết quả: mốc thời gian, nhịp, cấu trúc bài, giọng, hai kiểu hợp âm và hai kiểu giai điệu. Không có tuỳ chọn nào thêm được.
@@ -388,7 +397,7 @@ Bằng cách đọc nguồn gốc:
 - **Tường lửa của NAS chặn container vào mạng trong nhà.** Chưa thử trên DSM 7. Trang tường lửa của DSM có thể chỉ chặn được đường tới chính NAS. Khi đó cần thêm luật cho các máy khác trong nhà, chạy mỗi lần NAS khởi động.
 - **Chặn mạng trong nhà trên Mac**, khi Mac chạy phần YouTube thay NAS. Docker trên Mac không có tường lửa giống NAS, nên phải tìm cách riêng.
 - **yt-dlp trên NAS.** Nó cần Node hoặc Deno để đọc YouTube. Node 24 chính thức cần Linux kernel từ 4.18, còn DSM 7 thường dùng 4.4. Nếu hỏng thì thử Node 22.
-- Tách tiếng và tải PDF trên iPhone.
+- Tách tiếng, nghe sheet và tải PDF trên iPhone, và trên Safari hay Firefox nói chung. Nút gạt im lặng của iPhone có thể làm mất tiếng.
 
 ## Rủi ro
 
@@ -412,6 +421,6 @@ Bằng cách đọc nguồn gốc:
 1. ~~Nghe thử bằng demo có sẵn~~: đã xong với một bài piano độc tấu.
 2. **Thử hai đường nối dễ hỏng nhất**: NAS lấy tiếng một link YouTube từ một container đã khoá như mục Bảo mật và đã qua phép thử ở đó, và Worker gửi WAV tới một Space rồi nhận kết quả. Bước này cần tài khoản Hugging Face và NAS. Trong lúc chờ thì làm bước 3 và 4.
 3. ~~`packages/score` với test~~: đã xong. `applyEdit` làm ở bước 6. Dữ liệu trong test là đoạn nhạc tự tạo hoặc nhạc đã hết bản quyền, vì repo có thể public. Bài đã thử chỉ dùng để xem trên máy.
-4. **Web với dữ liệu mẫu**, theo phần Giao diện ở trên: xem sheet, đổi format, nghe lại sheet, tải PDF. Nút đổi sang bản thu gốc cần file nhạc, nên nối vào ở bước 5.
+4. ~~Web với dữ liệu mẫu~~: đã xong, với hai bài đã hết bản quyền trong `lib/sample.ts`. Nút đổi sang bản thu gốc cần file nhạc, nên nối vào ở bước 5.
 5. **Nối thật**: file trước, rồi link YouTube. Đưa lên mạng ngay từ bước này.
 6. **Sửa** nốt, hợp âm, vạch nhịp, có undo.

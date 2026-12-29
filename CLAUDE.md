@@ -4,9 +4,9 @@ Web app làm sheet piano từ link YouTube, file nhạc hoặc video. Kết qu�
 
 ## Đang ở đâu
 
-Bước 3 (`packages/score`) đã xong. Các bước nằm ở cuối tài liệu thiết kế.
+Bước 3 (`packages/score`) và bước 4 (`apps/web` với bài mẫu) đã xong. Các bước nằm ở cuối tài liệu thiết kế.
 
-- **Làm tiếp**: bước 4 (web với dữ liệu mẫu, có nút nghe lại sheet). Bước này không cần tài khoản hay NAS. Phong cách nằm ở phần Giao diện của tài liệu thiết kế.
+- **Làm tiếp**: bước 2, rồi bước 5. Bước 6 (sửa nốt) không cần tài khoản hay NAS, nên làm được trong lúc chờ.
 - **Cần người dùng cho bước 2**: tài khoản Hugging Face đã xác nhận email và trên 30 ngày, và một lần thử lấy tiếng YouTube trên NAS. Họ tự đăng nhập và tự thao tác trên NAS, Claude chỉ đưa từng bước.
 
 ## Đã chốt, không đổi nếu người dùng chưa đồng ý
@@ -17,6 +17,8 @@ Bước 3 (`packages/score`) đã xong. Các bước nằm ở cuối tài liệ
 - Giữ cả hai AI: SheetSage2 cho mọi bài, thêm Transkun khi bản thu chỉ có piano.
 - Không lập nhiều tài khoản Hugging Face để cộng lượt.
 - Trên NAS, từ ngoài chỉ vào được đúng một container, và container đó không vào được file, dịch vụ hay máy nào khác. Các lớp chặn và phép thử nằm ở phần Bảo mật của tài liệu thiết kế.
+
+@apps/web/AGENTS.md
 
 ## Quy tắc code
 
@@ -34,7 +36,8 @@ Bước 3 (`packages/score`) đã xong. Các bước nằm ở cuối tài liệ
 
 ## Quy trình
 
-- Chạy `yarn typecheck` và `yarn test` ở thư mục gốc.
+- Chỉ dùng `yarn`, không dùng `npm` hay `npx`.
+- `yarn dev` mở trang ở `http://localhost:3000`. Trước khi commit chạy `yarn typecheck`, `yarn lint`, `yarn test` và `yarn build` ở thư mục gốc.
 - Mỗi bước có test cho phần logic, được chạy thử thật, rồi mới commit.
 - Claude không bao giờ push. Người dùng tự push. Commit trên máy thì hỏi trước.
 - Hỏi trước khi tải model hoặc gói lớn, nói rõ nguồn và dung lượng.
@@ -59,5 +62,5 @@ Trong `tk/`, ba ô nhịp lạ và chỗ bắt đầu, kết thúc `8va` đượ
 Lỗi đã gặp, đừng để lặp lại:
 
 - abcjs đổi `b` và `#` trong tên hợp âm thành ♭ và ♯. Font của PDF không có hai ký tự này nên `Bb` in ra thành `B`. Đổi lại thành `b` và `#` trước khi tạo PDF, và có test cho việc đó.
-- Tên bài trên PDF lệch sang phải một chút.
+- Tên bài trên PDF lệch sang phải, vì trang chưa nạp font của PDF lúc abcjs đo chữ.
 - Nốt lướt nhanh bị gom thành cụm nốt. Viết chúng thành nốt hoa mỹ (`grace`).
