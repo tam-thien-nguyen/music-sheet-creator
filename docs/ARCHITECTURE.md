@@ -1,0 +1,351 @@
+# Kiến trúc: từ link YouTube, mp3 hoặc video ra PDF sheet piano
+
+Tài liệu này chốt thiết kế trước khi viết code. Ngày: 2026-12-29.
+
+## App làm gì
+
+1. Người dùng dán link YouTube, hoặc chọn file mp3 hay video.
+2. App nghe bài và ghi lại giai điệu, hợp âm, nhịp, giọng.
+3. Sheet hiện trên web. Người dùng chọn format, sửa nốt hoặc hợp âm nếu muốn.
+4. Bấm **Tải PDF**.
+
+Hai format, đổi qua lại bất cứ lúc nào:
+
+- **Format 1 (`lead`)**: khoá Sol, một dòng giai điệu, ký hiệu hợp âm ở trên.
+- **Format 2 (`piano`)**: khoá Sol và khoá Fa. Tay phải là giai điệu. Tay trái có hai cách:
+  - **Soạn từ hợp âm**, cho bài hát thường. Bản thu có ca sĩ, trống, guitar, nên không có tay trái piano nào để chép.
+  - **Chép từ bản thu**, khi người dùng chọn "Đây là bản piano độc tấu".
+
+**App không lưu gì trên server.** Nhạc bị xoá ngay khi nghe xong. Sheet nằm trong trình duyệt của người dùng. App dành cho chủ app và bạn bè, vào bằng một mật khẩu chung.
+
+**Không tốn thêm tiền và không cần Mac.** Web chạy trên Cloudflare, AI chạy trên Hugging Face, cả hai miễn phí. NAS chỉ lo link YouTube.
+
+## Các phần và nơi chạy
+
+```
+NAS (ở nhà)             trình duyệt                     Cloudflare            máy chạy AI
+                                                                              1. Hugging Face
+                                                                              2. máy tính ở nhà
+
+yt-dlp <── link ─────── link YouTube
+   │
+   └────── tiếng ─────> file âm thanh hoặc video
+                            │ tách tiếng
+                            └── WAV ──────────────────> Worker ─────────────> Python + model
+                                                                                   │
+                        Score <── fromTranscription <── Worker <────────────── Transcription
+                          ├── toAbc ──> sheet trên màn hình, sửa được
+                          └── makePdf ─> file PDF
+```
+
+Trình duyệt gọi NAS qua Worker và Cloudflare Tunnel, không gọi thẳng.
+
+**Link YouTube chỉ là một cách để có file.** NAS trả tiếng về trình duyệt, rồi từ đó mọi nguồn đi chung một đường. Nhờ vậy chỉ có một cách tách tiếng và một cách gửi cho AI.
+
+| Nơi | Việc | Khi nó tắt |
+| --- | --- | --- |
+| **Cloudflare** | trang web, mật khẩu, chuyển yêu cầu | cả app dừng |
+| **Hugging Face** | chạy AI | dùng máy dự phòng ở nhà, nếu có |
+| **NAS** | lấy tiếng từ YouTube, giữ đường hầm vào nhà | link YouTube và máy dự phòng dừng, gửi file vẫn chạy |
+
+| Dữ liệu | Chủ | Sống bao lâu |
+| --- | --- | --- |
+| Âm thanh | trình duyệt | đến khi đóng trang. Ở máy chạy AI là file tạm, xoá khi nghe xong |
+| Kết quả phân tích | máy chạy AI | Gradio giữ tạm trong RAM, để tải lại trang vẫn lấy được |
+| `Progress`: đang làm đến đâu | trình duyệt | theo trang, mã job nằm trong `localStorage` |
+| `Score`: bản nhạc đang sửa | trình duyệt | trong `localStorage`, đến khi mở bài khác |
+| Format đang xem | URL: `?format=lead` hoặc `piano` | theo trang |
+| File PDF | người dùng | họ tự giữ |
+
+Worker và NAS không giữ gì. Không có database, không có danh sách bài.
+
+### Máy chạy AI: một chương trình, nhiều chỗ chạy
+
+`services/transcriber` là một chương trình Python nhỏ có đúng một việc: nhận WAV, trả `Transcription`. Cùng một file chạy được ở:
+
+| Nơi | Tiền | Khi nào dùng |
+| --- | --- | --- |
+| **Hugging Face ZeroGPU** | 0 đồng, 5 phút GPU mỗi ngày cho mỗi tài khoản | mặc định |
+| **Máy tính bất kỳ ở nhà**: Mac, Windows hoặc Linux, RAM từ 8 GB | 0 đồng nếu có sẵn máy, không giới hạn lượt | khi Hugging Face hết lượt, hỏng hoặc đổi điều kiện |
+
+Worker giữ một danh sách địa chỉ theo thứ tự ưu tiên trong biến `TRANSCRIBERS`. Nơi đầu không nhận thì thử nơi kế tiếp. Máy ở nhà có địa chỉ nhờ đường hầm của NAS. Thêm hoặc bỏ một máy là sửa biến này, không sửa code.
+
+Để đổi máy lúc nào cũng được, giữ một bản sao của model (khoảng 3 GB) trên NAS.
+
+### Hết 5 phút GPU thì sao
+
+- 5 phút là thời gian GPU chạy, không phải độ dài bài nhạc.
+- `transcriber` chỉ xin GPU cho lúc model chạy. Vẽ sheet và tạo PDF làm trong trình duyệt, không tốn GPU.
+- Có máy dự phòng thì bài tự chuyển sang đó.
+- Nhiều bạn bè cùng dùng thì thêm nút đăng nhập bằng Hugging Face, để mỗi người dùng 5 phút của chính mình. Bản đầu chưa có.
+- **Không lập nhiều tài khoản cho một người để cộng lượt.** Đó là lách giới hạn, và Hugging Face có quyền khoá tài khoản bất cứ lúc nào. Mất tài khoản là mất luôn nơi chạy AI chính.
+
+### Các cách đã bỏ
+
+| Cách | Vì sao bỏ |
+| --- | --- |
+| Web cũng nằm trên NAS | NAS tắt là cả app dừng, kể cả khi chỉ gửi file |
+| Bỏ hẳn NAS | mất link YouTube, vì YouTube hay chặn máy chủ trên mạng |
+| AI chỉ trên Mac | Mac tắt hoặc hỏng là không tạo được bài mới |
+| AI trên NAS | không đủ RAM và CPU: 4 GB và Celeron J3455, trong khi riêng SheetSage2 chiếm khoảng 2,8 GB |
+| Thuê GPU (Modal) | phải có thẻ thanh toán, vượt mức miễn phí là mất tiền |
+| Mua mini PC | tốn tiền. Có sẵn máy thì thêm vào danh sách được |
+| Chỉ dùng một AI | Transkun chỉ hiểu tiếng piano và không cho nhịp, giọng, hợp âm. SheetSage2 không nghe được tay trái. App nhận cả bản thu chỉ có piano lẫn bài hát có ca sĩ, nên cần cả hai |
+| Lấy thẳng file ABC của model làm bản nhạc | sửa hợp âm thì tay trái vẫn cũ, dời vạch nhịp là viết lại cả bài, và [lỗi #9](https://huggingface.co/m-a-p/SheetSage2/discussions/9) có thể làm hỏng cả file |
+
+## Kiểu dữ liệu
+
+### `Transcription`: những gì nghe được, tính bằng giây
+
+Đây là dữ liệu duy nhất Python gửi ra. Nó không nhắc đến model cụ thể nào.
+
+```ts
+type Transcription = {
+	engine: string // tên và phiên bản model
+	duration: number
+	beats: { time: number; position: number; meter: Meter }[] // position 1 là phách đầu ô nhịp
+	keys: { time: number; key: Key }[]
+	chords: { time: number; chord: string }[] // cú pháp Harte: "B:min/b3", "N" là không có hợp âm
+	notes: { start: number; end: number; pitch: number; source: "vocal" | "instrumental" }[]
+	piano?: { start: number; end: number; pitch: number; velocity: number }[] // mọi nốt của cả hai tay, chỉ có với piano độc tấu
+}
+```
+
+### `Score`: những gì viết trên giấy, tính bằng nốt móc kép
+
+```ts
+type Score = {
+	version: 1
+	title: string
+	composer: string
+	tempo: number
+	length: number
+	meters: Change<Meter>[]
+	keys: Change<Key>[]
+	chords: Change<Chord | null>[] // null là không có hợp âm
+	melody: Note[]
+	accompaniment: Accompaniment // mọi thứ ngoài giai điệu
+}
+
+type Accompaniment =
+	| { type: "arranged"; pattern: "broken" | "block" } // tay trái soạn từ hợp âm: rải nốt như ảnh 2, hoặc bấm cả hợp âm
+	| { type: "recorded"; left: Note[]; right: Note[] } // chép từ bản piano độc tấu; right là nốt tay phải đánh kèm dưới giai điệu
+
+type Change<T> = { start: number; value: T } // có hiệu lực đến lần đổi kế tiếp
+type Note = { id: string; start: number; duration: number; pitch: number; grace?: number[] } // pitch theo MIDI, grace là nốt láy ngay trước
+type Meter = { beats: number; unit: 2 | 4 | 8 | 16 }
+type Key = { tonic: PitchName; mode: "major" | "minor" }
+type Chord = { root: PitchName; quality: ChordQuality; bass?: PitchName }
+type ChordQuality =
+	| "maj" | "min" | "dim" | "aug" | "sus2" | "sus4" | "6" | "min6"
+	| "7" | "maj7" | "min7" | "minmaj7" | "7sus4" | "dim7" | "hdim7"
+type Format = "lead" | "piano"
+```
+
+Quy tắc:
+
+- Hợp âm chỉ nằm ở `chords`. Tay trái kiểu `arranged`, dấu lặng, dấu nối, dấu thăng giáng và vạch nhịp đều được tính ra, nên không thể lệch nhau.
+- `start` đếm từ phách đầu tiên của bài. Dời vạch nhịp chỉ đổi `meters`, không đụng nốt nào.
+- Phần trước `meters[0].start` là ô nhịp lấy đà, như đầu ảnh 1.
+- `melody` xếp theo thời gian và không chồng nhau. Nốt trong `accompaniment` thì chồng nhau được, vì một tay bấm nhiều nốt cùng lúc.
+- Đổi hợp âm không làm đổi phần đệm kiểu `recorded`, vì đó là nốt đã chép.
+- Nhỏ nhất là nốt móc kép, đúng bằng độ mịn của model. Chùm ba chỉ được ghi gần đúng.
+
+### `Edit`: mọi cách sửa
+
+```ts
+type Edit =
+	| { type: "addNote"; hand: "right" | "left"; start: number; duration: number; pitch: number }
+	| { type: "changeNote"; id: string; start?: number; duration?: number; pitch?: number }
+	| { type: "removeNote"; id: string }
+	| { type: "setChord"; start: number; chord: Chord | null }
+	| { type: "removeChord"; start: number }
+	| { type: "shiftBarlines"; by: number }
+	| { type: "setMeter"; start: number; meter: Meter }
+	| { type: "setKey"; start: number; key: Key } // đổi cách ghi, không đổi cao độ
+	| { type: "transpose"; semitones: number } // đổi cả nốt, hợp âm và giọng
+	| { type: "setAccompaniment"; accompaniment: Accompaniment }
+	| { type: "setHeading"; title: string; composer: string }
+```
+
+Thêm nốt vào tay trái chỉ có với kiểu `recorded`. Kiểu `arranged` thì sửa hợp âm hoặc đổi kiểu đệm.
+
+Undo là danh sách các `Score` cũ, vì `applyEdit` không sửa bản cũ.
+
+### `Progress`: một lần phân tích
+
+```ts
+type Source =
+	| { type: "youtube"; videoId: string }
+	| { type: "file"; file: File }
+
+type Progress =
+	| { step: "downloading" } // chỉ với YouTube
+	| { step: "extracting" }
+	| { step: "transcribing"; jobId: string; since: number }
+	| { step: "done"; score: Score }
+	| { step: "failed"; error: ErrorCode }
+
+type ErrorCode = "download" | "youtube-off" | "no-audio" | "too-long" | "no-beat" | "engine" | "no-transcriber"
+```
+
+- Không có phần trăm tiến độ. Model nghe theo đoạn 5 phút, nên đa số bài chỉ có một đoạn. Web hiện thời gian đã chạy.
+- `youtube-off`: NAS đang tắt. Web mời người dùng gửi file.
+- `no-transcriber`: mọi nơi chạy AI đều hết lượt hoặc đang tắt. Web báo thử lại sau, và lượt miễn phí có lại 24 giờ sau lần dùng đầu tiên.
+- Server chỉ trả mã lỗi, web tự viết câu báo lỗi, giống karaoke.
+
+## Ranh giới module
+
+Một repo Yarn workspaces, giống karaoke:
+
+```
+apps/web/               Next.js static export: trang, tách tiếng, vẽ sheet, tạo PDF
+apps/worker/            Cloudflare Worker: phục vụ web, mật khẩu, chuyển yêu cầu
+packages/score/         hàm thuần, không biết đến mạng hay React
+services/transcriber/   Python 3.10, chạy trên Hugging Face hoặc máy bất kỳ
+services/youtube/       yt-dlp và cloudflared, chạy trên NAS bằng Docker Compose
+```
+
+```ts
+// packages/score
+fromTranscription(t: Transcription, title: string): Score
+applyEdit(score: Score, edit: Edit): Score
+arrangeLeftHand(score: Score): Note[]
+toAbc(score: Score, format: Format): Sheet
+parseChord(text: string): Chord | undefined // "Bm/D"
+
+type Sheet = { abc: string; noteAt(char: number): string | undefined } // nốt nào được click
+
+// apps/web
+extractAudio(file: Blob): Promise<Blob> // WAV mono, 44,1 kHz
+analyze(source: Source, soloPiano: boolean, onProgress: (p: Progress) => void): Promise<void>
+makePdf(score: Score, format: Format): Promise<Blob>
+```
+
+```
+POST /api/login             <- { password }
+GET  /api/youtube/:videoId  -> file tiếng, tên bài nằm trong header
+POST /api/jobs?soloPiano=1  <- WAV, -> { id }
+GET  /api/jobs/:id          -> Transcription, chờ đến khi xong
+```
+
+- Chỉ Worker biết có nhiều máy chạy AI. `id` chứa số thứ tự của máy và mã của Gradio, nên Worker không phải nhớ gì.
+- Worker chỉ chuyển dữ liệu đi qua, không đọc hết vào bộ nhớ. Gói miễn phí cho 10 ms CPU mỗi yêu cầu, và thời gian chờ mạng không bị tính.
+- `services/transcriber` dùng Gradio, vì ZeroGPU chỉ nhận Gradio. Lệnh xin GPU `@spaces.GPU` không có tác dụng gì ở máy khác, nên không cần hai bản code.
+- `fromTranscription` lấy giọng hát làm giai điệu. Ô nhịp nào không có giọng hát thì lấy giai điệu của nhạc cụ, ví dụ đoạn dạo đầu.
+- `fromTranscription` cũng dọn ba lỗi đã gặp ở bài thật đầu tiên:
+  - Ô nhịp lẻ nửa phách đứng một mình giữa bài 4/4 được bỏ nửa phách thừa: 9/8 thành 4/4, 5/8 thành 2/4. Đó là chỗ người đàn chậm lại. Ô 2/4 thì giữ, vì nhạc pop có dùng.
+  - Đoạn quá cao được viết thấp xuống một quãng tám, kèm chữ `8va` và `loco`. abcjs không có ký hiệu này nên phải ghi bằng chữ.
+  - Tên hợp âm viết theo giọng của bài: giọng Bb thì ghi `Bb`, `Eb`, không ghi `A#`, `D#`.
+- Với piano độc tấu, `services/transcriber` chạy hai model trên cùng một file, và `fromTranscription` ghép lại:
+  - **Transkun** cho mọi nốt của cả hai tay. Giai điệu là nốt cao nhất của tay phải. Nốt của SheetSage2 chỉ dùng để nhận ra đâu là giai điệu, vì nó nghe sai quãng tám ở đoạn rất cao.
+  - **SheetSage2** cho vạch nhịp, giọng và hợp âm.
+  - Nhịp đi theo từng nốt người đàn đánh, không dùng một tempo cố định, vì người đàn thật chậm lại ở cuối câu.
+  - Chia tay theo khoảng trống lớn nhất giữa các nốt, và ranh giới đó chỉ đổi từ từ.
+  - Nốt láy rất nhanh vào nốt chính thành `grace`, không thành hợp âm.
+- Người dùng tự chọn "piano độc tấu". App không đoán, vì đoán sai thì tay trái thành tiếng guitar hoặc bass.
+- `toAbc` tách nốt dài ở vạch nhịp và ở đầu phách rồi nối lại, để dễ đọc như ảnh 1.
+- `makePdf` tự vẽ lại sheet, mỗi dòng một SVG, để ngắt trang giữa các dòng. Sheet trên màn hình phải vẽ cả bài trong một SVG, vì cách kia làm hỏng việc kéo nốt.
+- `makePdf` ghi dấu giáng và thăng của hợp âm bằng `b` và `#`. abcjs đổi chúng sang ♭ và ♯, font trong PDF không có hai ký hiệu đó, và `Bb` in ra thành `B`. Phải có test cho lỗi này, vì sheet vẫn trông bình thường.
+- File được tách tiếng trong trình duyệt, vì Cloudflare gói miễn phí chỉ cho mỗi lần gửi 100 MB. WAV khoảng 5,3 MB mỗi phút, nên mỗi bài dài tối đa 15 phút. 44,1 kHz là tốc độ Transkun cần.
+
+## Công nghệ
+
+| Việc | Chọn | Giấy phép |
+| --- | --- | --- |
+| Web và API | Next.js static export, Cloudflare Worker, TypeScript, Tailwind, Vitest, như karaoke | MIT |
+| Nghe nhạc | [SheetSage2](https://huggingface.co/m-a-p/SheetSage2) | **CC BY-NC 4.0, cấm dùng thương mại** |
+| Nghe cả hai tay piano | [Transkun](https://github.com/Yujia-Yan/Transkun) 2.0.1, khoảng 51 MB kèm sẵn model | MIT |
+| Chạy AI | [Hugging Face ZeroGPU](https://huggingface.co/docs/hub/spaces-zerogpu), Gradio | dịch vụ miễn phí; Gradio theo Apache-2.0 |
+| Vẽ khuông nhạc, phát thử | [abcjs](https://docs.abcjs.net) 6.7 | MIT |
+| Tạo PDF | [jsPDF](https://github.com/parallax/jsPDF) và [svg2pdf.js](https://github.com/yWorks/svg2pdf.js), font Noto Serif | MIT, font theo OFL |
+| Tách tiếng khỏi file | [Mediabunny](https://mediabunny.dev) | MPL-2.0 |
+| Tải YouTube | [yt-dlp](https://github.com/yt-dlp/yt-dlp) kèm `yt-dlp-ejs` và ffmpeg | Unlicense; ffmpeg có giấy phép riêng |
+| Đưa bản mới lên | Cloudflare tự build từ GitHub, như karaoke. Không cần Mac | gói miễn phí |
+| Đường vào nhà | Cloudflare Tunnel, tên miền con mới | Apache-2.0 |
+
+Vì sao SheetSage2: một model cho cả giai điệu, hợp âm, nhịp và giọng. Theo số liệu của chính tác giả, F1 giai điệu giọng hát trên RWC-Pop là 82,5%, còn bản SheetSage đầu là 62,7%. Hợp âm trưởng/thứ đúng 64–90% tuỳ bộ dữ liệu.
+
+**Phương án dự phòng**, nếu SheetSage2 không đủ tốt hoặc app cần dùng thương mại: [Demucs](https://github.com/adefossez/demucs) tách giọng, [GAME](https://github.com/openvpi/GAME) ghi nốt, [Beat This!](https://github.com/CPJKU/beat_this) tìm nhịp, [BTC](https://github.com/jayg996/BTC-ISMIR19) tìm hợp âm. Mã nguồn của cả bốn đều là MIT, nhưng phải ghép bốn phần, tự tìm giọng của bài và kiểm tra giấy phép của từng file model. `Transcription` giữ nguyên.
+
+## Bảo mật và chi phí
+
+- Container trên NAS không gắn thư mục nào của NAS và không chạy bằng quyền root. Nó chỉ có một việc: nhận mã video, trả tiếng.
+- Không mở cổng nào của router. Đường hầm chỉ nhận yêu cầu có khoá của Worker. Không đưa trang quản lý DSM ra internet.
+- Mọi API đều cần đăng nhập. Mật khẩu chung đổi lấy một cookie `HttpOnly`, ký bằng khoá sinh từ chính mật khẩu, nên đổi mật khẩu là mọi người phải vào lại. Giới hạn số lần thử theo IP.
+- Mật khẩu của app, token Hugging Face và khoá của NAS nằm trong secrets của Cloudflare, không vào git và không xuống trình duyệt.
+- NAS chỉ nhận mã video 11 ký tự và tự dựng lại link, không chuyển nguyên chữ người dùng gõ cho yt-dlp.
+- Không có chỗ nào tự tính tiền. Tài khoản Hugging Face miễn phí hết lượt thì bị từ chối, không bị trừ tiền. Không nhập thẻ.
+- Âm thanh đi qua máy của Hugging Face khi phân tích. `transcriber` xoá file ngay khi nghe xong.
+- Máy dự phòng ở nhà chỉ nhận yêu cầu có đúng khoá, và chỉ qua đường hầm của NAS.
+
+## Đã kiểm chứng
+
+Bằng trang thử, đã xoá:
+
+- Một bản nhạc vẽ ra được cả hai format, có hợp âm `Bm/D` và tiêu đề tiếng Việt.
+- Click một nốt tìm ra đúng nốt trong dữ liệu. Sửa ở format 1 thì format 2 đổi theo.
+- Kéo nốt đúng số bậc khi vẽ một SVG, sai khi vẽ mỗi dòng một SVG. Kéo lên cho số âm, ngược với tài liệu của abcjs.
+- PDF 40 ô nhịp cho cả hai format tạo xong trong chưa tới 0,2 giây trên Chrome của Mac. Đủ dấu tiếng Việt, tự sang trang giữa hai dòng. File nặng 0,8 và 1,6 MB khi chưa nén.
+
+Với một bài thật, 90 giây, do SheetSage2 nghe qua bản demo công khai:
+
+- Kết quả dựng được thành PDF của cả hai format: 30 ô nhịp, 135 nốt, 32 hợp âm.
+- Hợp âm hợp với giọng Bb, và 27 trên 30 ô đúng nhịp 4/4. Đây mới là xem có hợp lý không, chưa so với sheet gốc.
+- Dòng giọng hát trống, vì bài này là piano độc tấu.
+
+Với chính bài đó, chạy Transkun trên Mac, chỉ dùng CPU:
+
+- Bài thử có sẵn đáp án, do Mac đàn: đúng 63/63 nốt tay phải và 120/120 nốt tay trái, thừa 13 nốt. Đoạn 52 giây mất khoảng 20 giây.
+- Bài thật dài 100 giây: 348 nốt. Khoảng 99% rơi đúng vào lưới nốt móc đơn hoặc móc kép. Dựng được PDF hai tay, 33 ô nhịp, ô nào cũng đủ phách.
+- Tay trái cho thấy ba ô nhịp lạ của SheetSage2 là chỗ người đàn chậm lại hoặc ngân lâu.
+- Ba ô đó, và ranh giới của đoạn `8va`, vẫn do người chỉnh. App phải tự làm được.
+
+Bằng cách đọc nguồn gốc:
+
+- SheetSage2 không nghe được tay trái. Nó chỉ có tám loại kết quả: mốc thời gian, nhịp, cấu trúc bài, giọng, hai kiểu hợp âm và hai kiểu giai điệu. Không có tuỳ chọn nào thêm được.
+- Transkun dùng PyTorch như SheetSage2, và đang chạy trên ZeroGPU trong [một demo công khai](https://huggingface.co/spaces/allensu123/transkun-online).
+- SheetSage2 cần Python 3.10 hoặc 3.11, và nhận thẳng mảng âm thanh.
+- Synology liệt kê DS918+ trong các máy dùng được Container Manager.
+- yt-dlp cần một JavaScript runtime cho YouTube. Node từ 22 trở lên dùng được với `--js-runtimes node`.
+- ZeroGPU cho tài khoản miễn phí tạo 2 Space, nếu đã xác nhận email và tài khoản trên 30 ngày. Mỗi ngày có 5 phút GPU. Hỗ trợ đúng PyTorch 2.8.0 và Python 3.10.13 mà model dùng được.
+- Gradio có API hai bước: gửi yêu cầu để lấy mã, rồi dùng mã đó lấy kết quả. Nó giữ các kết quả gần nhất trong bộ nhớ.
+- Score Studio cho người dùng đăng nhập bằng Hugging Face để dùng lượt của chính họ, nên cách đó làm được.
+- Đã có người chạy SheetSage2 trên ZeroGPU: [Score Studio API](https://huggingface.co/spaces/Reubencf/Score-Studio-API), đang hoạt động ngày 29/12.
+- PyTorch 2.8.0 có bản cài sẵn cho Mac chip Apple, Windows và Linux. Script của model tự chạy bằng CPU khi máy không có GPU NVIDIA.
+
+## Chưa kiểm chứng
+
+- **SheetSage2 nghe đúng đến đâu.** Mới có một bài và chưa so với bản gốc. Chưa thử bài nào chắc chắn có giọng hát tiếng Việt.
+- **Chép hai tay với nhiều kiểu bài.** Mới có một bài, và tay trái của nó rải rất đều. Bài có nhịp tự do, hoặc hai tay đan vào nhau, sẽ khó hơn.
+- **5 phút GPU mỗi ngày được mấy bài.** Với SheetSage2, bản demo ở trên xin tối đa khoảng 2 phút cho bài 4 phút, tức là ít nhất 2 bài mỗi ngày. Số đó gồm cả lúc vẽ PDF và tạo tiếng piano mà app không cần. Với Transkun, một demo khác ghi 10–15 giây cho bài 5 phút.
+- Worker gửi WAV tới một Space để riêng tư bằng token, và Space tự thức dậy sau khi ngủ.
+- `transcriber` chạy được trên máy ở nhà, và tốc độ khi máy không có GPU NVIDIA, gồm cả Mac.
+- **yt-dlp trên NAS.** Nó cần Node hoặc Deno để đọc YouTube. Node 24 chính thức cần Linux kernel từ 4.18, còn DSM 7 thường dùng 4.4. Nếu hỏng thì thử Node 22.
+- Tách tiếng và tải PDF trên iPhone.
+
+## Rủi ro
+
+- **Kết quả là bản nháp.** Model giả định cả bài có một tempo chính và không dành cho nhạc cổ điển. Vì vậy sheet hiện ra để xem và sửa trước khi tải PDF.
+- **Model đổi làm app hỏng.** [Lỗi #11](https://huggingface.co/m-a-p/SheetSage2/discussions/11) đang mở từ 22/12: model gốc cập nhật và SheetSage2 không tải được. Cách tránh: ghim đúng revision của cả hai model và giữ một bản sao trên NAS. Ghim revision cũng cần cho an toàn, vì `trust_remote_code` chạy code tải về.
+- **Hugging Face đổi điều kiện miễn phí.** Họ đã làm vậy với loại Space dùng CPU: giờ phải trả tiền mới tạo được. Khi đó chuyển sang máy ở nhà bằng cách sửa `TRANSCRIBERS`.
+- **YouTube.** Điều khoản của YouTube không cho tải video khi chưa được phép. Chỉ dùng với video của bạn hoặc video được phép tải. YouTube cũng hay đổi, nên phải cập nhật yt-dlp khi tải bị lỗi. Khi đó người dùng vẫn gửi file được.
+- **Giấy phép của SheetSage2** cho phép dùng phi thương mại. Không thu tiền và không đặt quảng cáo.
+- **DSM 7.3 là bản cuối cho DS918+.** NAS không giữ dữ liệu gì của app, nên chuyển phần YouTube sang máy khác chỉ là chép `compose.yaml` và `.env`.
+
+## Không làm trong bản đầu
+
+- Danh sách bài, đăng nhập bằng Hugging Face, chia sẻ sheet bằng link.
+- Lời bài hát, chùm ba, giai điệu nhiều bè.
+- Sửa từng nốt của tay trái soạn từ hợp âm. Nó đổi theo hợp âm và kiểu đệm.
+- Chép tay trái khi bài có nhiều nhạc cụ hoặc có ca sĩ.
+- Xuất MusicXML hoặc MIDI.
+
+## Các bước
+
+1. ~~Nghe thử bằng demo có sẵn~~: đã xong với một bài piano độc tấu.
+2. **Thử hai đường nối dễ hỏng nhất**: NAS lấy tiếng một link YouTube, và Worker gửi WAV tới một Space rồi nhận kết quả. Bước này cần tài khoản Hugging Face và NAS. Trong lúc chờ thì làm bước 3 và 4.
+3. **`packages/score`** với test: `Transcription` mẫu vào, ABC của hai format ra. Dữ liệu trong test là đoạn nhạc tự tạo, vì repo có thể public. Bài đã thử chỉ dùng để xem trên máy.
+4. **Web với dữ liệu mẫu**: xem sheet, đổi format, tải PDF.
+5. **Nối thật**: file trước, rồi link YouTube. Đưa lên mạng ngay từ bước này.
+6. **Sửa** nốt, hợp âm, vạch nhịp, có undo.

@@ -1,0 +1,33 @@
+# dependencies
+node_modules/
+.yarn/
+.venv/
+venv/
+__pycache__/
+
+# builds and generated files
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+.wrangler/
+worker-configuration.d.ts
+
+# secrets
+.env*
+!.env.example
+.dev.vars*
+*.pem
+
+# trial scripts, a real song and sample sheets: only on this computer
+prototype/
+
+# music never goes into the repo
+*.wav
+*.mp3
+*.m4a
+*.mp4
+
+# misc
+.DS_Store
+*.log
