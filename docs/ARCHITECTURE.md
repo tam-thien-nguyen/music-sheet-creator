@@ -19,12 +19,12 @@ Hai format, đổi qua lại bất cứ lúc nào:
 
 **App không lưu gì trên server.** Nhạc bị xoá ngay khi nghe xong. Sheet nằm trong trình duyệt của người dùng. App dành cho chủ app và bạn bè, vào bằng một mật khẩu chung.
 
-**Không tốn thêm tiền và không cần Mac.** Web chạy trên Cloudflare, AI chạy trên Hugging Face, cả hai miễn phí. NAS chỉ lo link YouTube.
+**Không tốn thêm tiền và không cần Mac.** Web chạy trên Cloudflare, AI chạy trên Hugging Face, cả hai miễn phí. NAS chỉ lo link YouTube, và một máy tính ở nhà có thể làm thay nó.
 
 ## Các phần và nơi chạy
 
 ```
-NAS (ở nhà)             trình duyệt                     Cloudflare            máy chạy AI
+NAS hoặc máy ở nhà      trình duyệt                     Cloudflare            máy chạy AI
                                                                               1. Hugging Face
                                                                               2. máy tính ở nhà
 
@@ -40,7 +40,7 @@ yt-dlp <── link ─────── link YouTube
                           └── makePdf ────> file PDF
 ```
 
-Trình duyệt gọi NAS qua Worker và Cloudflare Tunnel, không gọi thẳng.
+Trình duyệt gọi NAS qua Worker và Cloudflare Tunnel, không gọi thẳng. Mọi chỗ dưới đây ghi NAS cho phần YouTube cũng đúng với máy tính ở nhà chạy cùng phần đó.
 
 **Link YouTube chỉ là một cách để có file.** NAS trả tiếng về trình duyệt, rồi từ đó mọi nguồn đi chung một đường. Nhờ vậy chỉ có một cách tách tiếng và một cách gửi cho AI.
 
@@ -48,7 +48,7 @@ Trình duyệt gọi NAS qua Worker và Cloudflare Tunnel, không gọi thẳng.
 | --- | --- | --- |
 | **Cloudflare** | trang web, mật khẩu, chuyển yêu cầu | cả app dừng |
 | **Hugging Face** | chạy AI | dùng máy dự phòng ở nhà, nếu có |
-| **NAS** | lấy tiếng từ YouTube, giữ đường hầm vào nhà | link YouTube và máy dự phòng dừng, gửi file vẫn chạy |
+| **NAS** | lấy tiếng từ YouTube, giữ đường hầm vào nhà | máy tính ở nhà làm thay, nếu nó đang chạy phần YouTube. Không có máy nào thì link YouTube và máy dự phòng AI dừng, gửi file vẫn chạy |
 
 | Dữ liệu | Chủ | Sống bao lâu |
 | --- | --- | --- |
@@ -73,6 +73,19 @@ Worker và NAS không giữ gì. Không có database, không có danh sách bài
 Worker giữ một danh sách địa chỉ theo thứ tự ưu tiên trong biến `TRANSCRIBERS`. Nơi đầu không nhận thì thử nơi kế tiếp. Máy ở nhà có địa chỉ nhờ đường hầm của NAS. Thêm hoặc bỏ một máy là sửa biến này, không sửa code.
 
 Để đổi máy lúc nào cũng được, giữ một bản sao của model (khoảng 3 GB) trên NAS.
+
+### Phần YouTube: NAS và máy tính ở nhà thay nhau
+
+`services/youtube` chạy được trên cả NAS và máy tính ở nhà cùng lúc. Hai máy dùng chung một khoá Cloudflare Tunnel. Máy này tắt thì máy kia thay, không phải sửa gì ở Worker.
+
+- **Khi cả hai cùng bật**, [Cloudflare tự chọn máy](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-availability/), không chia đều và không cho mình chọn. Vì vậy hai máy phải chạy cùng một image và cùng cấu hình.
+- **Một image cho cả chip Intel và chip Apple**, tức là `linux/amd64` cho NAS và `linux/arm64` cho Mac đời mới. yt-dlp, Node và ffmpeg trong image phải có bản cho cả hai.
+- **Đường hầm chỉ chuyển máy khi `cloudflared` mất kết nối.** NAS còn bật mà yt-dlp lỗi thì Cloudflare vẫn gửi yêu cầu tới NAS, và link nào cũng hỏng dù máy kia vẫn tốt. Vì vậy `cloudflared` phải dừng khi phần YouTube bị lỗi, và chạy lại khi phần đó hết lỗi.
+- `depends_on` của Docker Compose chỉ kiểm tra lúc khởi động, nên không đủ. Phần YouTube phải tự kiểm tra đều đặn, rồi tự bật và tắt `cloudflared`.
+- **Một video lỗi không phải là máy lỗi.** Video riêng tư hay đã xoá chỉ trả mã lỗi `download`. Chỉ khi video dùng để kiểm tra cũng không tải được nhiều lần liền thì mới dừng `cloudflared`.
+- Cả hai máy cùng dừng thì Worker không gọi được đường hầm và trả `youtube-off`.
+
+**Cần chốt khi làm bước 5:** máy dự phòng AI đang dùng chung đường hầm này, nên `cloudflared` dừng thì nó cũng mất đường vào. Đề xuất: máy AI chạy `cloudflared` riêng với khoá riêng, cũng miễn phí.
 
 ### Hết 5 phút GPU thì sao
 
@@ -194,7 +207,7 @@ type ErrorCode = "download" | "youtube-off" | "no-audio" | "too-long" | "no-beat
 ```
 
 - Không có phần trăm tiến độ. Model nghe theo đoạn 5 phút, nên đa số bài chỉ có một đoạn. Web hiện thời gian đã chạy.
-- `youtube-off`: NAS đang tắt. Web mời người dùng gửi file.
+- `youtube-off`: không máy nào ở nhà lấy được tiếng YouTube. Web mời người dùng gửi file.
 - `no-transcriber`: mọi nơi chạy AI đều hết lượt hoặc đang tắt. Web báo thử lại sau, và lượt miễn phí có lại 24 giờ sau lần dùng đầu tiên.
 - Server chỉ trả mã lỗi, web tự viết câu báo lỗi, giống karaoke.
 
@@ -207,7 +220,7 @@ apps/web/               Next.js static export: trang, tách tiếng, vẽ sheet,
 apps/worker/            Cloudflare Worker: phục vụ web, mật khẩu, chuyển yêu cầu
 packages/score/         hàm thuần, không biết đến mạng hay React
 services/transcriber/   Python 3.10, chạy trên Hugging Face hoặc máy bất kỳ
-services/youtube/       yt-dlp và cloudflared, chạy trên NAS bằng Docker Compose
+services/youtube/       yt-dlp và cloudflared, chạy bằng Docker Compose trên NAS, máy tính ở nhà, hoặc cả hai
 ```
 
 ```ts
@@ -351,6 +364,7 @@ Bằng cách đọc nguồn gốc:
 - **5 phút GPU mỗi ngày được mấy bài.** Với SheetSage2, bản demo ở trên xin tối đa khoảng 2 phút cho bài 4 phút, tức là ít nhất 2 bài mỗi ngày. Số đó gồm cả lúc vẽ PDF và tạo tiếng piano mà app không cần. Với Transkun, một demo khác ghi 10–15 giây cho bài 5 phút.
 - Worker gửi WAV tới một Space để riêng tư bằng token, và Space tự thức dậy sau khi ngủ.
 - `transcriber` chạy được trên máy ở nhà, và tốc độ khi máy không có GPU NVIDIA, gồm cả Mac.
+- **`services/youtube` trên hai máy cùng lúc**: chuyển máy khi một máy tắt, và dừng `cloudflared` khi yt-dlp lỗi.
 - **yt-dlp trên NAS.** Nó cần Node hoặc Deno để đọc YouTube. Node 24 chính thức cần Linux kernel từ 4.18, còn DSM 7 thường dùng 4.4. Nếu hỏng thì thử Node 22.
 - Tách tiếng và tải PDF trên iPhone.
 
@@ -361,7 +375,7 @@ Bằng cách đọc nguồn gốc:
 - **Hugging Face đổi điều kiện miễn phí.** Họ đã làm vậy với loại Space dùng CPU: giờ phải trả tiền mới tạo được. Khi đó chuyển sang máy ở nhà bằng cách sửa `TRANSCRIBERS`.
 - **YouTube.** Điều khoản của YouTube không cho tải video khi chưa được phép. Chỉ dùng với video của bạn hoặc video được phép tải. YouTube cũng hay đổi, nên phải cập nhật yt-dlp khi tải bị lỗi. Khi đó người dùng vẫn gửi file được.
 - **Giấy phép của SheetSage2** cho phép dùng phi thương mại. Không thu tiền và không đặt quảng cáo.
-- **DSM 7.3 là bản cuối cho DS918+.** NAS không giữ dữ liệu gì của app, nên chuyển phần YouTube sang máy khác chỉ là chép `compose.yaml` và `.env`.
+- **DSM 7.3 là bản cuối cho DS918+.** NAS không giữ dữ liệu gì của app, nên chuyển phần YouTube sang máy khác, hoặc chạy thêm một máy, chỉ là chép `compose.yaml` và `.env`.
 
 ## Không làm trong bản đầu
 
