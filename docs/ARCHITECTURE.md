@@ -81,7 +81,7 @@ Worker giữ một danh sách địa chỉ theo thứ tự ưu tiên trong biế
 - **Khi cả hai cùng bật**, [Cloudflare tự chọn máy](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-availability/), không chia đều và không cho mình chọn. Vì vậy hai máy phải chạy cùng một image và cùng cấu hình.
 - **Một image cho cả chip Intel và chip Apple**, tức là `linux/amd64` cho NAS và `linux/arm64` cho Mac đời mới. yt-dlp, Node và ffmpeg trong image phải có bản cho cả hai.
 - **Đường hầm chỉ chuyển máy khi `cloudflared` mất kết nối.** NAS còn bật mà yt-dlp lỗi thì Cloudflare vẫn gửi yêu cầu tới NAS, và link nào cũng hỏng dù máy kia vẫn tốt. Vì vậy `cloudflared` phải dừng khi phần YouTube bị lỗi, và chạy lại khi phần đó hết lỗi.
-- `depends_on` của Docker Compose chỉ kiểm tra lúc khởi động, nên không đủ. Phần YouTube phải tự kiểm tra đều đặn, rồi tự bật và tắt `cloudflared`.
+- Phần YouTube tự kiểm tra đều đặn, rồi tự bật và tắt `cloudflared`. Cả hai nằm trong cùng một container, nên không cần quyền điều khiển Docker. `depends_on` của Docker Compose không đủ, vì nó chỉ kiểm tra lúc khởi động.
 - **Một video lỗi không phải là máy lỗi.** Video riêng tư hay đã xoá chỉ trả mã lỗi `download`. Chỉ khi video dùng để kiểm tra cũng không tải được nhiều lần liền thì mới dừng `cloudflared`.
 - Cả hai máy cùng dừng thì Worker không gọi được đường hầm và trả `youtube-off`.
 
@@ -307,7 +307,7 @@ Theo ảnh trang Mintlify mà người dùng gửi ngày 29/12, bản lưu ở `
 
 ## Bảo mật và chi phí
 
-- Container trên NAS không gắn thư mục nào của NAS và không chạy bằng quyền root. Nó chỉ có một việc: nhận mã video, trả tiếng.
+- Từ ngoài chỉ vào được đúng một container trên NAS, và container đó không vào được chỗ nào khác. Các lớp chặn nằm ở mục dưới.
 - Không mở cổng nào của router. Cả hai đường hầm chỉ nhận yêu cầu có khoá của Worker. Không đưa trang quản lý DSM ra internet.
 - Mọi API đều cần đăng nhập. Mật khẩu chung đổi lấy một cookie `HttpOnly`, ký bằng khoá sinh từ chính mật khẩu, nên đổi mật khẩu là mọi người phải vào lại. Giới hạn số lần thử theo IP.
 - Mật khẩu của app, token Hugging Face và khoá của NAS nằm trong secrets của Cloudflare, không vào git và không xuống trình duyệt.
@@ -315,6 +315,26 @@ Theo ảnh trang Mintlify mà người dùng gửi ngày 29/12, bản lưu ở `
 - Không có chỗ nào tự tính tiền. Tài khoản Hugging Face miễn phí hết lượt thì bị từ chối, không bị trừ tiền. Không nhập thẻ.
 - Âm thanh đi qua máy của Hugging Face khi phân tích. `transcriber` xoá file ngay khi nghe xong.
 - Máy dự phòng ở nhà chỉ nhận yêu cầu có đúng khoá, và chỉ qua đường hầm riêng của nó.
+
+### Trên NAS chỉ có một container, và nó không đi đâu khác được
+
+Yêu cầu của người dùng, không đổi nếu họ chưa đồng ý. Mọi lớp dưới đây đều bắt buộc:
+
+| Lớp | Cách làm | Chặn được gì |
+| --- | --- | --- |
+| Đích của đường hầm | file cấu hình nằm sẵn trong image, chỉ có một đích là chương trình YouTube trong chính container đó. Yêu cầu khác nhận 404 | vào DSM, thư mục chung hay máy khác qua đường hầm |
+| Cấu hình đường hầm nằm ở nhà | dùng [đường hầm quản lý bằng file](https://developers.cloudflare.com/tunnel/advanced/local-management/configuration-file/), không dùng loại chỉ có token | người lấy được tài khoản Cloudflare cũng không trỏ đường hầm sang DSM được. Với loại chỉ có token, đích nằm trên Cloudflare và đổi được từ xa |
+| Một container duy nhất | `cloudflared` và phần YouTube nằm chung một image. Không gắn `docker.sock` | điều khiển các container khác, tức là điều khiển cả NAS |
+| Không thấy file của NAS | không gắn thư mục nào. Ổ đĩa của container chỉ đọc, file tạm nằm trong RAM | đọc, sửa hay xoá dữ liệu trên NAS |
+| Quyền thấp nhất | không phải root, `cap_drop: ALL`, `no-new-privileges`, không `privileged`, không `network_mode: host`, có giới hạn RAM và CPU | leo quyền, làm NAS đứng máy |
+| Không gọi được mạng trong nhà | tường lửa của NAS chặn dải mạng của container tới NAS và tới mọi địa chỉ trong nhà, chỉ cho ra internet | dùng container làm bàn đạp sang DSM, router hay máy khác. Mặc định Docker **không** chặn điều này |
+| Chỉ nhận mã video | 11 ký tự, chương trình tự dựng link YouTube | bắt container mở một địa chỉ khác |
+
+Khoá của đường hầm chỉ mở được đường hầm đó. Bản sao model trên NAS nằm ngoài container, và container không thấy nó. Đường hầm của máy AI dự phòng cũng theo hai lớp đầu.
+
+**Phải thử, không chỉ tin cấu hình.** Từ trong container, gọi cổng 5000 và 5001 của NAS, trang của router và một máy khác trong nhà: tất cả phải hỏng. Gọi YouTube thì phải được. Thử lại sau mỗi lần cập nhật DSM hay Container Manager. Chưa qua phép thử này thì chưa mở đường hầm.
+
+**Phần còn lại không chặn hết được:** container dùng chung nhân Linux với NAS. Một lỗ hổng của nhân có thể cho nó thoát ra. Cách giảm: cập nhật DSM, và quyền thấp nhất như trên.
 
 ## Đã kiểm chứng
 
@@ -365,6 +385,8 @@ Bằng cách đọc nguồn gốc:
 - Worker gửi WAV tới một Space để riêng tư bằng token, và Space tự thức dậy sau khi ngủ.
 - `transcriber` chạy được trên máy ở nhà, và tốc độ khi máy không có GPU NVIDIA, gồm cả Mac.
 - **`services/youtube` trên hai máy cùng lúc**: chuyển máy khi một máy tắt, và dừng `cloudflared` khi yt-dlp lỗi.
+- **Tường lửa của NAS chặn container vào mạng trong nhà.** Chưa thử trên DSM 7. Trang tường lửa của DSM có thể chỉ chặn được đường tới chính NAS. Khi đó cần thêm luật cho các máy khác trong nhà, chạy mỗi lần NAS khởi động.
+- **Chặn mạng trong nhà trên Mac**, khi Mac chạy phần YouTube thay NAS. Docker trên Mac không có tường lửa giống NAS, nên phải tìm cách riêng.
 - **yt-dlp trên NAS.** Nó cần Node hoặc Deno để đọc YouTube. Node 24 chính thức cần Linux kernel từ 4.18, còn DSM 7 thường dùng 4.4. Nếu hỏng thì thử Node 22.
 - Tách tiếng và tải PDF trên iPhone.
 
@@ -388,7 +410,7 @@ Bằng cách đọc nguồn gốc:
 ## Các bước
 
 1. ~~Nghe thử bằng demo có sẵn~~: đã xong với một bài piano độc tấu.
-2. **Thử hai đường nối dễ hỏng nhất**: NAS lấy tiếng một link YouTube, và Worker gửi WAV tới một Space rồi nhận kết quả. Bước này cần tài khoản Hugging Face và NAS. Trong lúc chờ thì làm bước 3 và 4.
+2. **Thử hai đường nối dễ hỏng nhất**: NAS lấy tiếng một link YouTube từ một container đã khoá như mục Bảo mật và đã qua phép thử ở đó, và Worker gửi WAV tới một Space rồi nhận kết quả. Bước này cần tài khoản Hugging Face và NAS. Trong lúc chờ thì làm bước 3 và 4.
 3. ~~`packages/score` với test~~: đã xong. `applyEdit` làm ở bước 6. Dữ liệu trong test là đoạn nhạc tự tạo hoặc nhạc đã hết bản quyền, vì repo có thể public. Bài đã thử chỉ dùng để xem trên máy.
 4. **Web với dữ liệu mẫu**, theo phần Giao diện ở trên: xem sheet, đổi format, nghe lại sheet, tải PDF. Nút đổi sang bản thu gốc cần file nhạc, nên nối vào ở bước 5.
 5. **Nối thật**: file trước, rồi link YouTube. Đưa lên mạng ngay từ bước này.

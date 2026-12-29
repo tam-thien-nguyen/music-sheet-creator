@@ -16,6 +16,7 @@ Bước 3 (`packages/score`) đã xong. Các bước nằm ở cuối tài liệ
 - Không lưu nhạc hay sheet trên server.
 - Giữ cả hai AI: SheetSage2 cho mọi bài, thêm Transkun khi bản thu chỉ có piano.
 - Không lập nhiều tài khoản Hugging Face để cộng lượt.
+- Trên NAS, từ ngoài chỉ vào được đúng một container, và container đó không vào được file, dịch vụ hay máy nào khác. Các lớp chặn và phép thử nằm ở phần Bảo mật của tài liệu thiết kế.
 
 ## Quy tắc code
 
