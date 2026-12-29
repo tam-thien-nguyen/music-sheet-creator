@@ -1,7 +1,7 @@
 import abcjs, { type KeySignature, type VoiceItem } from "abcjs";
 import { expect, test } from "vitest";
-import { arrangeLeftHand, fromTranscription, parseChord, toAbc } from "./index";
-import type { Change, Chord, Format, Key, Meter, Note, Score } from "./index";
+import { applyEdit, arrangeLeftHand, fromTranscription, parseChord, toAbc } from "./index";
+import type { Change, Chord, Edit, Format, Key, Meter, Note, Score } from "./index";
 import { FOUR, line, major, perform, random, type Written } from "./perform";
 
 const THREE: Meter = { beats: 3, unit: 4 };
@@ -190,12 +190,11 @@ test("the right hand shows chords in one voice and moving notes in a second one"
 test("grace notes stand before their note and are clicked with it", () => {
   const score = song({ melody: [[0, 8, 72], [8, 8, 76]], accompaniment: recorded([[0, 16, 48]], [[8, 8, 67]]) });
   score.melody[1].grace = [74, 75];
-  const { abc, noteAt } = toAbc(score, "piano");
+  const { abc, notesAt } = toAbc(score, "piano");
   expect(music(score, "piano")).toBe("c8 {d^d}[Ge]8|]");
   const at = abc.lastIndexOf("{");
-  const ids = [..."{d^d}[Ge]8"].map((_, i) => noteAt(at + i));
-  expect(ids).toEqual(["m1", "m1", "m1", "m1", "m1", "m1", "r0", "m1", "m1", "m1"]);
-  expect(noteAt(at - 1)).toBeUndefined();
+  for (let i = 0; i < "{d^d}[Ge]8".length; i++) expect(notesAt(at + i)).toEqual(["r0", "m1"]);
+  expect(notesAt(at - 1)).toEqual([]);
 });
 
 test("a grace note a semitone below its note stands on the line below", () => {
@@ -349,55 +348,108 @@ function readVoice(items: VoiceItem[], key: KeySignature) {
 }
 
 test("abcjs reads back every note of any score, and every click finds its note", () => {
+  for (let seed = 1; seed <= 300; seed++) expectReadable(randomScore(seed), `seed ${seed}`);
+});
+
+test("the same is true after any corrections, and bar lines move no note", () => {
   for (let seed = 1; seed <= 300; seed++) {
-    const score = randomScore(seed);
-    const isRecorded = score.accompaniment.type === "recorded";
-    const barLines: number[] = score.meters.flatMap(({ start, value }, i) => {
-      const end = score.meters[i + 1]?.start ?? score.length;
-      const length = (value.beats * 16) / value.unit;
-      return Array.from({ length: (end - start) / length }, (_, bar) => start + bar * length);
-    });
-    for (const format of ["lead", "piano"] as const) {
-      const right = score.accompaniment.type === "recorded" ? score.accompaniment.right : [];
-      const { abc, noteAt } = toAbc(score, format);
-      const tune = parse(abc);
-      const where = `seed ${seed}, ${format}\n${abc}`;
-      expect(tune.warnings, where).toBeUndefined();
-      expect(tune.lines, where).toHaveLength(1);
-      const [treble, bass] = tune.lines[0].staff!;
-      const under = right.filter((note) => isUnderMelody(score, note));
-      const inner = right.filter((note) => !isUnderMelody(score, note));
-      const parts =
-        format === "piano"
-          ? [
-              { staff: treble, voice: 0, notes: [...score.melody, ...under] },
-              { staff: bass, voice: 0, notes: arrangeLeftHand(score) },
-              ...(inner.length ? [{ staff: treble, voice: 1, notes: inner }] : []),
-            ]
-          : [{ staff: treble, voice: 0, notes: score.melody }];
-      expect((treble.voices?.length ?? 0) + (bass?.voices?.length ?? 0), where).toBe(parts.length);
-
-      for (const { staff, voice, notes } of parts) {
-        const read = readVoice(staff.voices![voice], staff.key!);
-        expect(read.barLines, where).toEqual([...barLines.filter((start) => start > 0), score.length]);
-        const found = new Set<string>();
-        for (const { at, end, pitches, fromTie, toTie, startChar, endChar } of read.drawn) {
-          const sounding = notes.filter((note) => note.start <= at && at < note.start + note.duration);
-          expect(pitches.sort(), where).toEqual(sounding.map((note) => note.pitch).sort());
-          expect(fromTie, where).toBe(sounding.some((note) => note.start < at));
-          expect(toTie, where).toBe(sounding.some((note) => note.start + note.duration > end));
-
-          const isClickable = sounding.length > 0 && (staff === treble || isRecorded);
-          const clicked = [...abc.slice(startChar, endChar).trimEnd()].map((_, i) => noteAt(startChar + i));
-          expect(clicked[0], where).toBe(isClickable ? sounding[0].id : undefined);
-          expect(new Set(clicked), where).toEqual(new Set(isClickable ? sounding.map((note) => note.id) : [undefined]));
-          sounding.forEach((note) => found.add(note.id));
-        }
-        expect(found.size, where).toBe(notes.length);
-      }
+    const next = random(seed);
+    const below = (limit: number) => Math.floor(next() * limit);
+    let score = randomScore(seed);
+    for (let step = 0; step < 12; step++) {
+      const edit = randomEdit(score, below, `n${step}`);
+      const before = structuredClone(score);
+      const after = applyEdit(score, edit);
+      const where = `seed ${seed}, ${JSON.stringify(edit)}`;
+      expect(score, where).toEqual(before);
+      if (after !== score) expect(after, where).not.toEqual(before);
+      if (edit.type === "startBar" || edit.type === "setMeter") expect(after.melody, where).toEqual(before.melody);
+      score = after;
     }
+    expectReadable(score, `seed ${seed} after corrections`);
   }
 });
+
+function randomEdit(score: Score, below: (n: number) => number, id: string): Edit {
+  const { melody, accompaniment } = score;
+  const all = [...melody, ...(accompaniment.type === "recorded" ? [...accompaniment.left, ...accompaniment.right] : [])];
+  // The last note may be gone already.
+  const note = all[below(all.length)] ?? { id: "none", start: 0, pitch: 60 };
+  const start = below(score.length);
+  const hand = below(2) ? "right" : "left";
+  const edits: Edit[] = [
+    { type: "changeNote", id: note.id, pitch: note.pitch + below(25) - 12 },
+    { type: "changeNote", id: note.id, start: note.start + below(9) - 4 },
+    { type: "changeNote", id: note.id, duration: 1 + below(16) },
+    { type: "addNote", id, hand, start, duration: 1 + below(8), pitch: hand === "right" ? 60 + below(24) : 36 + below(24) },
+    { type: "removeNote", id: note.id },
+    { type: "setChord", start, chord: parseChord(CHORDS[below(CHORDS.length)]) ?? null },
+    { type: "startBar", start },
+    { type: "startBar", start: start - (start % 2) },
+    { type: "setMeter", start, meter: [FOUR, THREE, SIX, { beats: 2, unit: 4 } as const][below(4)] },
+    { type: "transpose", semitones: below(5) - 2 },
+  ];
+  return edits[below(edits.length)];
+}
+
+function expectReadable(score: Score, name: string) {
+  const isRecorded = score.accompaniment.type === "recorded";
+  const barLines: number[] = score.meters.flatMap(({ start, value }, i) => {
+    const end = score.meters[i + 1]?.start ?? score.length;
+    const length = (value.beats * 16) / value.unit;
+    return Array.from({ length: (end - start) / length }, (_, bar) => start + bar * length);
+  });
+  for (const format of ["lead", "piano"] as const) {
+    const right = score.accompaniment.type === "recorded" ? score.accompaniment.right : [];
+    const { abc, notesAt } = toAbc(score, format);
+    const tune = parse(abc);
+    const where = `${name}, ${format}\n${abc}`;
+    expect(tune.warnings, where).toBeUndefined();
+    expect(tune.lines, where).toHaveLength(1);
+    const [treble, bass] = tune.lines[0].staff!;
+    const under = right.filter((note) => isUnderMelody(score, note));
+    const inner = right.filter((note) => !isUnderMelody(score, note));
+    const parts =
+      format === "piano"
+        ? [
+            { staff: treble, voice: 0, notes: [...score.melody, ...under] },
+            { staff: bass, voice: 0, notes: arrangeLeftHand(score) },
+            ...(inner.length ? [{ staff: treble, voice: 1, notes: inner }] : []),
+          ]
+        : [{ staff: treble, voice: 0, notes: score.melody }];
+    expect((treble.voices?.length ?? 0) + (bass?.voices?.length ?? 0), where).toBe(parts.length);
+
+    for (const { staff, voice, notes: played } of parts) {
+      const notes = onPaper(played);
+      const read = readVoice(staff.voices![voice], staff.key!);
+      expect(read.barLines, where).toEqual([...barLines.filter((start) => start > 0), score.length]);
+      const found = new Set<string>();
+      for (const { at, end, pitches, fromTie, toTie, startChar, endChar } of read.drawn) {
+        const sounding = notes.filter((note) => note.start <= at && at < note.start + note.duration);
+        expect(pitches.sort(), where).toEqual(sounding.map((note) => note.pitch).sort());
+        expect(fromTie, where).toBe(sounding.some((note) => note.start < at));
+        expect(toTie, where).toBe(sounding.some((note) => note.start + note.duration > end));
+
+        const isClickable = sounding.length > 0 && (staff === treble || isRecorded);
+        const upwards = [...sounding].sort((a, b) => a.pitch - b.pitch);
+        const clicked = isClickable ? upwards.map((note) => note.id) : [];
+        for (let char = startChar; char < startChar + abc.slice(startChar, endChar).trimEnd().length; char++) {
+          expect(notesAt(char), where).toEqual(clicked);
+        }
+        sounding.forEach((note) => found.add(note.id));
+      }
+      expect(found.size, where).toBe(notes.length);
+    }
+  }
+}
+
+/** Notes on one stem end together, and at the latest when the next one of their voice starts. */
+const onPaper = (notes: Note[]) =>
+  notes.map((note) => {
+    const ends = notes.filter(({ start }) => start === note.start).map(({ start, duration }) => start + duration);
+    const next = Math.min(...notes.map(({ start }) => start).filter((start) => start > note.start));
+    return { ...note, duration: Math.min(Math.max(...ends), next) - note.start };
+  });
 
 const isUnderMelody = (score: Score, { start, duration }: Note) =>
   score.melody.some((note) => note.start === start && note.duration === duration);

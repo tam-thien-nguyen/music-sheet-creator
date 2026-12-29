@@ -3,11 +3,9 @@ import { barLength, barsOf, isCompound } from "./bars";
 import { chordName, chordTones, pitchClass, signature, spell, spellLeading } from "./harmony";
 import { highPassages } from "./octave";
 import { beamStarts, restBar, splitNote, splitRest } from "./rhythm";
-import { groupByStart, valueAt } from "./timeline";
+import { valueAt } from "./timeline";
 import type { Format, Key, Meter, Note, PitchName, Score, Sheet } from "./types";
-
-/** Notes struck together. The first one answers for the whole. */
-type Strike = { start: number; end: number; notes: Note[] };
+import { rightHand, strike, type Strike } from "./voices";
 
 type Voice = {
   hand: "right" | "left";
@@ -22,20 +20,14 @@ type Voice = {
 
 export function toAbc(score: Score, format: Format): Sheet {
   let abc = "";
-  const ids = new Map<number, string>();
-  const write = (text: string, id?: string) => {
-    if (id) for (let i = 0; i < text.length; i++) ids.set(abc.length + i, id);
+  const struck = new Map<number, string[]>();
+  const write = (text: string, ids?: string[]) => {
+    if (ids) for (let i = 0; i < text.length; i++) struck.set(abc.length + i, ids);
     abc += text;
   };
 
   // The first key starts with the song.
   const keyAt = (start: number) => valueAt(score.keys, start)!;
-  // The name comes from where the note starts, so that a tie over a key change joins two equal notes.
-  const nameOf = (pitch: number, start: number) => {
-    const chord = valueAt(score.chords, start);
-    const tones = chord ? [...chordTones(chord), chord.bass ?? chord.root] : [];
-    return tones.find((tone) => pitchClass(tone) === pitch % 12) ?? spell(pitch, keyAt(start));
-  };
   const passages = highPassages(score.melody);
   const isHigh = (start: number) => passages.some(({ from, to }) => from <= start && start < to);
   const bars = barsOf(score);
@@ -51,26 +43,25 @@ export function toAbc(score: Score, format: Format): Sheet {
       if (meterChanged) write(`[M:${meterText(bar.meter)}]`);
 
       const accidentals = new Map<string, string>();
-      const writePitch = (pitch: number, note: Note) => {
-        const name = spellLeading(pitch, nameOf(pitch, note.start), {
+      const pitchOf = (pitch: number, note: Note) => {
+        const name = spellLeading(pitch, nameAt(score, pitch, note.start), {
           pitch: note.pitch,
-          name: nameOf(note.pitch, note.start),
+          name: nameAt(score, note.pitch, note.start),
         });
         const written = hand === "right" && isHigh(note.start) ? pitch - 12 : pitch;
-        write(pitchText(written, name, key, accidentals), clickable ? note.id : undefined);
+        return pitchText(written, name, key, accidentals);
       };
       const writeStrike = ({ start, end, notes }: Strike, at: number, length: number) => {
-        const id = clickable ? notes[0].id : undefined;
-        write(texts.get(at) ?? "", id);
-        if (at === start && notes.some((note) => note.grace)) {
-          write("{", id);
-          for (const note of notes) for (const pitch of note.grace ?? []) writePitch(pitch, note);
-          write("}", id);
-        }
-        if (notes.length > 1) write("[", id);
-        for (const note of [...notes].sort((a, b) => a.pitch - b.pitch)) writePitch(note.pitch, note);
-        if (notes.length > 1) write("]", id);
-        write(`${lengthText(length)}${at + length < end ? "-" : ""}`, id);
+        const grace = at === start ? notes.flatMap((note) => note.grace?.map((pitch) => pitchOf(pitch, note)) ?? []) : [];
+        const upwards = [...notes].sort((a, b) => a.pitch - b.pitch);
+        const pitches = upwards.map((note) => pitchOf(note.pitch, note)).join("");
+        write(
+          (texts.get(at) ?? "") +
+            (grace.length ? `{${grace.join("")}}` : "") +
+            (notes.length > 1 ? `[${pitches}]` : pitches) +
+            `${lengthText(length)}${at + length < end ? "-" : ""}`,
+          clickable ? upwards.map((note) => note.id) : undefined,
+        );
       };
 
       const beams = beamStarts(bar.meter, hand);
@@ -97,10 +88,7 @@ export function toAbc(score: Score, format: Format): Sheet {
   };
 
   const { accompaniment } = score;
-  const right = accompaniment.type === "recorded" && format === "piano" ? accompaniment.right : [];
-  const melodyLengths = new Map(score.melody.map((note) => [note.start, note.duration]));
-  const underMelody = right.filter((note) => melodyLengths.get(note.start) === note.duration);
-  const inner = right.filter((note) => !underMelody.includes(note));
+  const { upper, inner } = format === "piano" ? rightHand(score) : { upper: score.melody, inner: [] };
 
   const texts = new Map<number, string>();
   const addText = (start: number, text: string) => texts.set(start, `${texts.get(start) ?? ""}"${text}"`);
@@ -112,7 +100,7 @@ export function toAbc(score: Score, format: Format): Sheet {
 
   const none = new Map<number, string>();
   const voices: Voice[] = [
-    { hand: "right", strikes: strike([...score.melody, ...underMelody]), texts, clickable: true, rest: "z" },
+    { hand: "right", strikes: strike(upper), texts, clickable: true, rest: "z" },
   ];
   if (format === "piano") {
     const clickable = accompaniment.type === "recorded";
@@ -125,7 +113,7 @@ export function toAbc(score: Score, format: Format): Sheet {
     if (voices.length > 1) write(`V:${i + 1}\n`);
     writeVoice(voice);
   });
-  return { abc, noteAt: (char) => ids.get(char) };
+  return { abc, notesAt: (char) => struck.get(char) ?? [] };
 }
 
 function header({ title, composer, meters, keys, tempo }: Score, voices: number): string {
@@ -159,19 +147,26 @@ const meterText = ({ beats, unit }: Meter) => `${beats}/${unit}`;
 const keyText = ({ tonic, mode }: Key) => `${tonic}${mode === "minor" ? "m" : ""}`;
 const lengthText = (length: number) => (length === 1 ? "" : `${length}`);
 
-/** Notes that start together become one chord, which ends when the next one starts. */
-function strike(notes: Note[]): Strike[] {
-  return groupByStart(notes).map((together, i, all) => {
-    const { start } = together[0];
-    const longest = Math.max(...together.map((note) => note.duration));
-    return { start, end: Math.min(start + longest, all[i + 1]?.[0].start ?? Infinity), notes: together };
-  });
+/** The name comes from where the note starts, so that a tie over a key change joins two equal notes. */
+function nameAt(score: Score, pitch: number, start: number): PitchName {
+  const chord = valueAt(score.chords, start);
+  const tones = chord ? [...chordTones(chord), chord.bass ?? chord.root] : [];
+  return tones.find((tone) => pitchClass(tone) === pitch % 12) ?? spell(pitch, valueAt(score.keys, start)!);
+}
+
+const octaveOf = (pitch: number, sign = "") =>
+  Math.floor((pitch - (sign === "#" ? 1 : sign === "b" ? -1 : 0)) / 12) - 1;
+
+/** "F#5", like the sheet writes it. Middle C is C4. */
+export function noteName(score: Score, { pitch, start }: Pick<Note, "pitch" | "start">): string {
+  const name = nameAt(score, pitch, start);
+  return name + octaveOf(pitch, name[1]);
 }
 
 /** `accidentals` holds what earlier notes of the bar have set, by line of the staff. */
 function pitchText(pitch: number, name: PitchName, key: Key, accidentals: Map<string, string>): string {
   const [letter, sign = ""] = name;
-  const octave = Math.floor((pitch - (sign === "#" ? 1 : sign === "b" ? -1 : 0)) / 12) - 1;
+  const octave = octaveOf(pitch, sign);
   const line = letter + octave;
   const sharps = signature(key);
   const inKey = "FCGDAEB".indexOf(letter) < sharps ? "#" : "BEADGCF".indexOf(letter) < -sharps ? "b" : "";

@@ -71,8 +71,26 @@ export type ChordQuality =
 /** `lead`: melody and chord symbols. `piano`: both hands. */
 export type Format = "lead" | "piano";
 
-/** `noteAt` finds the note that was clicked, from a character position in `abc`. */
-export type Sheet = { abc: string; noteAt(char: number): string | undefined };
+/** `notesAt` finds the notes that are written at a character of `abc`: all of one stem, the lowest first. */
+export type Sheet = { abc: string; notesAt(char: number): string[] };
 
 /** One note to play, in seconds of the recording. */
 export type PlayedNote = { start: number; end: number; pitch: number; hand: "right" | "left" };
+
+/** One correction. Places and lengths count sixteenths, like the score. */
+export type Edit =
+  /** Joins the notes that the hand strikes at `start`. The caller chooses the id, so that it can find the note again. */
+  | { type: "addNote"; id: string; hand: "right" | "left"; start: number; duration: number; pitch: number }
+  /** `start` and `duration` change for all notes on the same stem, `pitch` only for this one. */
+  | { type: "changeNote"; id: string; start?: number; duration?: number; pitch?: number }
+  | { type: "removeNote"; id: string }
+  /** From `start` until the next chord. */
+  | { type: "setChord"; start: number; chord: Chord | null }
+  | { type: "removeChord"; start: number }
+  /** Makes `start` the beginning of a bar. All later bar lines move along. */
+  | { type: "startBar"; start: number }
+  /** From the bar that holds `start` until the next change of meter. */
+  | { type: "setMeter"; start: number; meter: Meter }
+  | { type: "transpose"; semitones: number }
+  /** How the left hand plays the chords. Changes nothing when it was recorded. */
+  | { type: "setPattern"; pattern: "broken" | "block" };
