@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { messages } from "./messages";
 import { formatTime, pdfName, plainTitle } from "./text";
 
 test.each([
@@ -19,17 +20,19 @@ test("a title loses line breaks and signs that nobody sees", () => {
 });
 
 test.each([
-  ["Bài ca tạm biệt", "Bài ca tạm biệt - hai tay.pdf"],
-  ['AC/DC: "Live"?', "AC DC Live - hai tay.pdf"],
-  ["../../etc", "etc - hai tay.pdf"],
-  ["夜に駆ける", "夜に駆ける - hai tay.pdf"],
-  ["???", "Sheet - hai tay.pdf"],
+  ["Bài ca tạm biệt", "Bài ca tạm biệt - Hai tay.pdf"],
+  ['AC/DC: "Live"?', "AC DC Live - Hai tay.pdf"],
+  ["../../etc", "etc - Hai tay.pdf"],
+  ["夜に駆ける", "夜に駆ける - Hai tay.pdf"],
+  ["???", "Sheet - Hai tay.pdf"],
 ])("the song %s is saved as %s", (title, name) => {
-  expect(pdfName(title, "piano")).toBe(name);
+  expect(pdfName(title, "Hai tay")).toBe(name);
 });
 
-test("a long title gives a short file name without half an emoji", () => {
-  const name = pdfName("🎹".repeat(200), "lead");
-  expect(name).toBe(`${"🎹".repeat(55)} - giai điệu và hợp âm.pdf`);
-  expect(new TextEncoder().encode(name).length).toBeLessThanOrEqual(255);
+test.each(Object.entries(messages))("a long title gives a short file name in %s, without half an emoji", (_, text) => {
+  for (const format of Object.values(text.formats.tabs)) {
+    const name = pdfName("🎹".repeat(200), format);
+    expect(name).toBe(`${"🎹".repeat(55)} - ${format}.pdf`);
+    expect(new TextEncoder().encode(name).length).toBeLessThanOrEqual(255);
+  }
 });

@@ -302,11 +302,20 @@ Theo ảnh trang Mintlify mà người dùng gửi ngày 29/12, bản lưu ở `
 
 - **Nền trắng, nhiều khoảng trống.** Cột giữa có hai đường kẻ dọc mảnh, các phần ngăn nhau bằng đường kẻ ngang mảnh. Không dùng bóng đậm.
 - **Màu**: chữ và nút chính `#08090a`, chữ phụ `#66716d`, đậm hơn ảnh mẫu một chút để chữ nhỏ dễ đọc, nền thẻ `#faf8f5`, nền xanh nhạt `#ebf5f1`. Xanh lá chỉ dành cho mục đang chọn và nốt đang phát.
-- **Chữ**: tên trang và tên bài dùng Noto Serif, cùng font với PDF. Còn lại dùng Inter. Cả hai có đủ dấu tiếng Việt.
+- **Chữ**: tên trang và tên bài dùng Noto Serif, cùng font với PDF. Còn lại dùng Inter. Cả hai có đủ dấu tiếng Việt và tiếng Đức.
 - **Tiêu đề hai câu**: câu đầu đen, câu sau xám, có một vạch xanh ngắn ở lề trái.
 - **Nút**: góc bo nhỏ. Nút chính nền đen chữ trắng có dấu `›`, nút phụ nền trắng viền mảnh.
 - **Thẻ**: bo góc vừa, viền mảnh, nền `#faf8f5`. Tờ sheet nằm trên thẻ trắng.
 - **Hình trang trí**: các đường cong song song màu xanh trong ảnh rất giống khuông nhạc. App dùng năm đường.
+
+### Ba ngôn ngữ: Việt, Anh, Đức
+
+Làm giống `karaoke`. Mọi chữ người dùng thấy đều nằm trong `lib/messages/`, mỗi ngôn ngữ một file. Tiếng Việt viết trước, và bản Anh, bản Đức thiếu câu nào thì `yarn typecheck` báo lỗi. Tiếng Đức xưng hô bằng "du".
+
+- **Chọn ngôn ngữ**: theo trình duyệt, không có trong ba thứ tiếng thì dùng tiếng Anh. Ô chọn ở góc trên bên phải, và lựa chọn chỉ lưu trên máy của người xem.
+- **Trang chỉ hiện ra khi đã biết ngôn ngữ**, để không ai thấy chữ đổi trước mắt. File HTML dựng sẵn vì vậy chưa có nội dung, chỉ có tên trang và một câu mô tả tiếng Anh.
+- **Đổi ngôn ngữ không đụng tới bản nhạc.** Tên hai bài mẫu nằm trong `lib/messages/`, không nằm trong `Score` của chúng. Nhờ vậy đổi giữa lúc đang nghe thì tiếng không ngắt và sheet không phải vẽ lại. Tên bài thật do người dùng đưa vào thì không dịch.
+- **Chữ trên nút phải ngắn.** Trên điện thoại hai nút của thanh phát đứng cạnh nhau, chữ dài làm chúng nhảy thành hai hàng.
 
 ## Bảo mật và chi phí
 

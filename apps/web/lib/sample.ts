@@ -74,9 +74,10 @@ const canon: Tune = {
 
 export type SampleId = "song" | "solo";
 
+/** The page shows them under names in its own language, which stand in `messages`. */
 export const samples: Record<SampleId, Score> = {
-  song: { ...fromTranscription(perform(auldLangSyne), "Bài ca tạm biệt"), composer: "Dân ca Scotland" },
-  solo: { ...fromTranscription(perform(canon), "Canon cung Rê trưởng"), composer: "Johann Pachelbel" },
+  song: fromTranscription(perform(auldLangSyne), "Auld Lang Syne"),
+  solo: fromTranscription(perform(canon), "Canon in D"),
 };
 
 /** Stands in for the transcriber: turns a tune into seconds, at the pace of a player who breathes. */

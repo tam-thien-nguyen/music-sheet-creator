@@ -1,7 +1,3 @@
-import type { Format } from "@music-sheet-creator/score";
-
-export const FORMAT_NAMES: Record<Format, string> = { lead: "Giai điệu và hợp âm", piano: "Hai tay" };
-
 /** Writes 97.6 as `1:37`. */
 export function formatTime(seconds: number): string {
   const whole = Math.floor(seconds);
@@ -18,8 +14,8 @@ export function plainTitle(title: string): string {
 }
 
 /** The name of the PDF, without the signs that Windows forbids. A NAS allows 255 bytes, and an emoji takes 4. */
-export function pdfName(title: string, format: Format): string {
+export function pdfName(title: string, format: string): string {
   const safe = plainTitle(title.replace(/[\\/:*?"<>|]/g, " ")).replace(/^[. ]+/, "");
   const short = [...safe].slice(0, 55).join("").trim();
-  return `${short || "Sheet"} - ${FORMAT_NAMES[format].toLowerCase()}.pdf`;
+  return `${short || "Sheet"} - ${format}.pdf`;
 }

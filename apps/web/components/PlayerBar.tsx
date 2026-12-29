@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { useText } from "@/lib/language";
 import { formatTime } from "@/lib/text";
 import { Button } from "./Button";
 
@@ -18,6 +19,7 @@ type PlayerBarProps = {
 /** Stays at the bottom of the window as long as the sheet is on the screen. */
 export function PlayerBar(props: PlayerBarProps) {
   const { status, position, length, isMakingPdf, error, onPlay, onPause, onSeek, onPdf } = props;
+  const text = useText();
   const isPlaying = status === "playing";
   return (
     <div className="sticky bottom-0 z-10 rounded-b-xl border-t border-line bg-card px-3 py-3 sm:px-5">
@@ -34,7 +36,7 @@ export function PlayerBar(props: PlayerBarProps) {
           className="order-1 flex-1 sm:order-0 sm:min-w-37 sm:flex-none"
         >
           {status === "loading" ? <Spinner /> : <Icon path={isPlaying ? "M3 2h3v10H3zM8 2h3v10H8z" : "M3 1.5v11l9-5.5z"} />}
-          {status === "loading" ? "Đang tải tiếng piano…" : isPlaying ? "Dừng" : "Nghe sheet"}
+          {status === "loading" ? text.player.loading : isPlaying ? text.player.pause : text.player.play}
         </Button>
         <div className="flex w-full items-center gap-3 text-sm tabular-nums sm:w-auto sm:flex-1">
           <span>{formatTime(position)}</span>
@@ -45,8 +47,8 @@ export function PlayerBar(props: PlayerBarProps) {
             step="any"
             value={position}
             onChange={(event) => onSeek(event.target.valueAsNumber)}
-            aria-label="Vị trí trong bài"
-            aria-valuetext={`${formatTime(position)} trên ${formatTime(length)}`}
+            aria-label={text.player.position}
+            aria-valuetext={text.player.positionOf(formatTime(position), formatTime(length))}
             className="slider min-w-0 flex-1"
             style={{ "--done": `${(100 * position) / length}%` } as CSSProperties}
           />
@@ -59,7 +61,7 @@ export function PlayerBar(props: PlayerBarProps) {
           onClick={onPdf}
           className="order-2 flex-1 sm:order-0 sm:min-w-32 sm:flex-none"
         >
-          {isMakingPdf ? "Đang tạo PDF…" : "Tải PDF"} {isMakingPdf ? <Spinner /> : <span aria-hidden>›</span>}
+          {isMakingPdf ? text.pdf.making : text.pdf.download} {isMakingPdf ? <Spinner /> : <span aria-hidden>›</span>}
         </Button>
       </div>
     </div>

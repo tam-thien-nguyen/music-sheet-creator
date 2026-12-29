@@ -27,6 +27,7 @@ Bước 3 (`packages/score`) và bước 4 (`apps/web` với bài mẫu) đã xo
 - `packages/score` chỉ có hàm thuần, không biết đến mạng hay React.
 - Component chỉ hiển thị. Gọi server và trạng thái nằm ở `page.tsx` và `lib/`.
 - Server chỉ trả mã lỗi. Web tự viết câu báo lỗi.
+- Chữ trên giao diện nằm trong `apps/web/lib/messages/`, đủ ba thứ tiếng Việt, Anh, Đức. Không viết chữ thẳng trong component.
 
 ## Bảo mật
 
