@@ -1,6 +1,7 @@
 {
   "name": "music-sheet-creator",
   "private": true,
+  "type": "module",
   "workspaces": [
     "apps/*",
     "packages/*"
