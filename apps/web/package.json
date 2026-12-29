@@ -1,0 +1,30 @@
+{
+  "name": "@music-sheet-creator/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "assets": "node scripts/assets.mjs",
+    "dev": "yarn assets && next dev",
+    "build": "yarn assets && next build",
+    "typecheck": "next typegen && tsc --noEmit"
+  },
+  "dependencies": {
+    "@audio-samples/piano-mp3-velocity8": "1.0.5",
+    "@expo-google-fonts/noto-serif": "0.4.2",
+    "@music-sheet-creator/score": "workspace:*",
+    "abcjs": "6.7.3",
+    "jspdf": "4.2.1",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "svg2pdf.js": "2.10.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "tailwindcss": "4.3.3",
+    "typescript": "^5"
+  }
+}

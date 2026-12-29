@@ -7,10 +7,15 @@
     "packages/*"
   ],
   "scripts": {
+    "dev": "yarn workspace @music-sheet-creator/web dev",
+    "build": "yarn workspace @music-sheet-creator/web build",
+    "lint": "eslint",
     "typecheck": "yarn workspaces foreach -Ap run typecheck",
     "test": "vitest run"
   },
   "devDependencies": {
+    "eslint": "^10",
+    "eslint-config-next": "16.5.3",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
   },

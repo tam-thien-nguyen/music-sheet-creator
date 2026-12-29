@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #08090a;
+  --color-muted: #66716d;
+  --color-line: #e7e8e6;
+  --color-card: #faf8f5;
+  --color-tint: #ebf5f1;
+  --color-accent: #0a7f57;
+  --color-danger: #b3261e;
+  --font-sans: var(--font-inter), sans-serif;
+  --font-serif: var(--font-noto-serif), serif;
+}
+
+html {
+  /* Keeps clear of the player at the bottom, which is two rows high on a phone. */
+  scroll-padding: 24px 0 136px;
+  @media (width >= 40rem) {
+    scroll-padding-bottom: 88px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    scroll-behavior: smooth;
+  }
+}
+
+body {
+  background: white;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 24px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.sheet {
+  /* A tie into the next line reaches a little over the end of the staff. abcjs hides that in the style attribute. */
+  overflow: visible !important;
+  svg {
+    overflow: visible;
+  }
+  text {
+    font-family: inherit;
+  }
+  .abcjs-note {
+    cursor: pointer;
+  }
+  /* An invisible edge makes the notes easier to hit. */
+  .abcjs-note path {
+    stroke: transparent;
+    stroke-width: 12px;
+    pointer-events: all;
+  }
+  .sounding path:not(.abcjs-ledger) {
+    fill: var(--color-accent);
+  }
+}
+
+.slider {
+  --track: linear-gradient(to right, var(--color-ink) var(--done), var(--color-line) var(--done));
+  appearance: none;
+  height: 24px;
+  background: var(--track) center / 100% 4px no-repeat;
+  cursor: pointer;
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    border: 2px solid white;
+    border-radius: 50%;
+    background: var(--color-ink);
+  }
+  &::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border: 2px solid white;
+    border-radius: 50%;
+    background: var(--color-ink);
+  }
+}

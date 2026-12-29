@@ -13,6 +13,9 @@ next-env.d.ts
 .wrangler/
 worker-configuration.d.ts
 
+# copied out of packages by apps/web/scripts/assets.mjs
+apps/web/public/assets/
+
 # secrets
 .env*
 !.env.example

@@ -1,0 +1,170 @@
+import type { PlayedNote } from "@music-sheet-creator/score";
+import { useEffect, useState, useSyncExternalStore } from "react";
+
+export type Track = { notes: PlayedNote[]; length: number };
+
+/** `position` is a second of the recording. */
+type PlayerState = { status: "stopped" | "loading" | "playing" | "failed"; position: number };
+
+const TICK_MS = 50;
+/** A browser wakes a hidden tab only once a second, so the notes go to the sound card well before their time. */
+const LOOK_AHEAD = 3;
+/** While the slider is dragged every new place waits this long, so only the last one is heard. */
+const START_DELAY = 0.1;
+/** How fast a released string dies, as the time constant of the fade. */
+const RELEASE = 0.15;
+const LEVELS: Record<PlayedNote["hand"], number> = { right: 1, left: 0.6 };
+
+/** The nearest recorded key. Every third one was recorded, from the lowest A to the highest C. */
+export function soundFor(pitch: number): { file: string; rate: number } {
+  const recorded = 21 + 3 * Math.min(29, Math.max(0, Math.round((pitch - 21) / 3)));
+  const name = ["C", "Ds", "Fs", "A"][(recorded % 12) / 3];
+  return { file: `${name}${Math.floor(recorded / 12) - 1}.mp3`, rate: 2 ** ((pitch - recorded) / 12) };
+}
+
+/** Plays a track. Shaped for useSyncExternalStore. */
+export function createPlayer() {
+  let state: PlayerState = { status: "stopped", position: 0 };
+  let track: Track = { notes: [], length: 0 };
+  let audio: { context: AudioContext; output: AudioNode } | undefined;
+  let silence = () => {};
+  /** Counts the starts. A slow download must not start the sound after somebody has clicked elsewhere. */
+  let latest = 0;
+  const sounds = new Map<string, Promise<AudioBuffer>>();
+  const listeners = new Set<() => void>();
+
+  const update = (next: PlayerState) => {
+    state = next;
+    listeners.forEach((listener) => listener());
+  };
+
+  const stopAt = (position: number) => {
+    latest++;
+    silence();
+    update({ status: "stopped", position });
+  };
+
+  const play = async (position = state.position < track.length ? state.position : 0) => {
+    // Browsers only allow sound that starts in a click, so this comes before any waiting.
+    audio ??= openAudio();
+    const { context, output } = audio;
+    void context.resume();
+    const mine = ++latest;
+    silence();
+    update({ status: "loading", position });
+    try {
+      const files = [...new Set(track.notes.map((note) => soundFor(note.pitch).file))];
+      const loaded = await Promise.all(files.map(async (file) => [file, await load(context, file)] as const));
+      if (mine !== latest) return;
+      silence = start(context, output, track, new Map(loaded), position, update);
+    } catch {
+      if (mine === latest) update({ status: "failed", position });
+    }
+  };
+
+  const load = (context: AudioContext, file: string) => {
+    const known = sounds.get(file);
+    if (known) return known;
+    const sound = fetchSound(context, file);
+    sounds.set(file, sound);
+    // The next click tries again.
+    sound.catch(() => sounds.delete(file));
+    return sound;
+  };
+
+  const isOn = () => state.status === "playing" || state.status === "loading";
+
+  return {
+    getState: () => state,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    play,
+    pause: () => stopAt(state.position),
+    stop: () => stopAt(0),
+    seek: (position: number) => (isOn() ? void play(position) : stopAt(position)),
+    /** Goes on from the same second when it is playing. */
+    setTrack: (next: Track) => {
+      track = next;
+      if (isOn()) void play();
+    },
+  };
+}
+
+export function usePlayer(track: Track) {
+  const [player] = useState(createPlayer);
+  const state = useSyncExternalStore(player.subscribe, player.getState, player.getState);
+  useEffect(() => player.setTrack(track), [player, track]);
+  useEffect(() => player.pause, [player]);
+  return { ...player, ...state };
+}
+
+function openAudio() {
+  const context = new AudioContext();
+  // Full chords add up to more than the loudest sound a computer can play. The browser makes up for the lost volume, so
+  // the last step takes a little away again.
+  const output = new DynamicsCompressorNode(context, { threshold: -12, knee: 12, ratio: 8, attack: 0.003 });
+  output.connect(new GainNode(context, { gain: 0.85 })).connect(context.destination);
+  return { context, output };
+}
+
+async function fetchSound(context: AudioContext, file: string): Promise<AudioBuffer> {
+  const response = await fetch(`/assets/${file}`);
+  if (!response.ok) throw new Error(`${file}: ${response.status}`);
+  return context.decodeAudioData(await response.arrayBuffer());
+}
+
+/** Plays from `from` until the end, and returns what silences it. */
+function start(
+  context: AudioContext,
+  output: AudioNode,
+  { notes, length }: Track,
+  sounds: Map<string, AudioBuffer>,
+  from: number,
+  update: (state: PlayerState) => void,
+): () => void {
+  const begin = context.currentTime + START_DELAY;
+  const volume = new GainNode(context);
+  volume.connect(output);
+  const waiting = notes.filter((note) => note.end > from);
+  const sources = new Set<AudioBufferSourceNode>();
+  let next = 0;
+
+  const schedule = ({ start, end, pitch, hand }: PlayedNote) => {
+    const { file, rate } = soundFor(pitch);
+    const missed = Math.max(0, from - start);
+    const at = begin + start + missed - from;
+    const release = begin + end - from;
+    const source = new AudioBufferSourceNode(context, { buffer: sounds.get(file), playbackRate: rate });
+    const gain = new GainNode(context, { gain: 0 });
+    // A note that already sounds comes in softly, because without its beginning it would click.
+    gain.gain.setValueAtTime(missed ? 0 : LEVELS[hand], at);
+    gain.gain.linearRampToValueAtTime(LEVELS[hand], at + 0.01);
+    gain.gain.setTargetAtTime(0, release, RELEASE);
+    source.connect(gain).connect(volume);
+    source.start(at, missed * rate);
+    source.stop(release + 7 * RELEASE);
+    sources.add(source);
+    source.onended = () => sources.delete(source);
+  };
+
+  const tick = () => {
+    const position = from + Math.max(0, context.currentTime - begin);
+    if (position >= length) {
+      clearInterval(timer);
+      update({ status: "stopped", position: 0 });
+      return;
+    }
+    while (next < waiting.length && waiting[next].start < position + LOOK_AHEAD) schedule(waiting[next++]);
+    update({ status: "playing", position });
+  };
+  const timer = setInterval(tick, TICK_MS);
+  tick();
+
+  return () => {
+    clearInterval(timer);
+    volume.gain.setTargetAtTime(0, context.currentTime, 0.03);
+    for (const source of sources) source.stop(context.currentTime + 0.3);
+  };
+}
