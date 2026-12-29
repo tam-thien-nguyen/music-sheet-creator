@@ -172,22 +172,25 @@ Quy tắc:
 
 ```ts
 type Edit =
-	| { type: "addNote"; hand: "right" | "left"; start: number; duration: number; pitch: number }
+	| { type: "addNote"; id: string; hand: "right" | "left"; start: number; duration: number; pitch: number }
 	| { type: "changeNote"; id: string; start?: number; duration?: number; pitch?: number }
 	| { type: "removeNote"; id: string }
 	| { type: "setChord"; start: number; chord: Chord | null }
 	| { type: "removeChord"; start: number }
-	| { type: "shiftBarlines"; by: number }
-	| { type: "setMeter"; start: number; meter: Meter }
-	| { type: "setKey"; start: number; key: Key } // đổi cách ghi, không đổi cao độ
+	| { type: "startBar"; start: number } // chỗ này là đầu ô nhịp
+	| { type: "setMeter"; start: number; meter: Meter } // từ ô chứa chỗ này đến lần đổi nhịp kế tiếp
 	| { type: "transpose"; semitones: number } // đổi cả nốt, hợp âm và giọng
-	| { type: "setAccompaniment"; accompaniment: Accompaniment }
-	| { type: "setHeading"; title: string; composer: string }
+	| { type: "setPattern"; pattern: "broken" | "block" } // cách tay trái đánh hợp âm
 ```
 
-Thêm nốt vào tay trái chỉ có với kiểu `recorded`. Kiểu `arranged` thì sửa hợp âm hoặc đổi kiểu đệm.
-
-Undo là danh sách các `Score` cũ, vì `applyEdit` không sửa bản cũ.
+- **Không làm được thì trả lại đúng object cũ.** Nhờ vậy web biết nút nào phải mờ đi, và không ghi bước thừa vào phần hoàn tác.
+- **Các nốt trên cùng một đuôi nốt đổi độ dài và vị trí cùng nhau**, vì trên giấy chúng chỉ có một độ dài. Cao độ thì đổi từng nốt.
+- **Nốt không đè lên nốt sau.** Kéo dài thì dừng ở nốt kế tiếp. Dời sớm hơn thì nốt trước ngắn lại.
+- **`startBar` dời vạch nhịp gần nhất tới chỗ đã chọn**, và mọi vạch sau đó dời theo. Ô đứng trước dài ra hoặc ngắn lại, ví dụ thành 3/4. Ở ô đầu bài thì phần thừa thành ô lấy đà. Bản thiết kế đầu ghi là dời mọi vạch nhịp đi một số nốt móc kép, nhưng cách đó không sửa được bài chỉ lệch từ giữa trở đi. Bài thử piano độc tấu lệch đúng kiểu đó ở ba ô cuối, và một lần `startBar` là đúng.
+- Dời vạch nhịp và đổi loại nhịp không đụng nốt nào.
+- Thêm nốt vào tay trái chỉ có với kiểu `recorded`. Kiểu `arranged` thì sửa hợp âm hoặc đổi kiểu đệm.
+- Hoàn tác là danh sách các `Score` cũ, vì `applyEdit` không sửa bản cũ.
+- Sửa tên bài và tác giả làm cùng bước 5, vì tên bài thật đến từ YouTube hoặc tên file.
 
 ### `Progress`: một lần phân tích
 
@@ -226,14 +229,15 @@ services/youtube/       yt-dlp và cloudflared, chạy bằng Docker Compose tr�
 ```ts
 // packages/score
 fromTranscription(t: Transcription, title: string): Score
-applyEdit(score: Score, edit: Edit): Score
+applyEdit(score: Score, edit: Edit): Score // trả lại đúng object cũ khi không có gì đổi
+findNote(score: Score, id: string): Note | undefined // với độ dài viết trên giấy
 arrangeLeftHand(score: Score): Note[]
 toAbc(score: Score, format: Format): Sheet
 toPlayback(score: Score, format: Format): PlayedNote[]
 parseChord(text: string): Chord | undefined // "Bm/D"
 chordName(chord: Chord): string // ngược lại với parseChord
 
-type Sheet = { abc: string; noteAt(char: number): string | undefined } // nốt nào được click
+type Sheet = { abc: string; notesAt(char: number): string[] } // các nốt trên một đuôi nốt, thấp nhất trước
 type PlayedNote = { start: number; end: number; pitch: number; hand: "right" | "left" } // giây của bản thu
 
 // apps/web
@@ -267,7 +271,7 @@ GET  /api/jobs/:id          -> Transcription, chờ đến khi xong
 - `toAbc` viết đoạn quá cao thấp xuống một quãng tám, kèm chữ `8va` và `loco`. abcjs không có ký hiệu này nên phải ghi bằng chữ. `Score` vẫn giữ cao độ thật, nên nghe lại và đổi giọng không bị sai.
 - `toPlayback` đi theo `timing`, nên sheet và bản thu chạy cùng lúc. Người dùng đổi qua lại giữa hai bên ngay tại chỗ đang nghe. Ở format 1 nó đánh thêm hợp âm, để nghe được hợp âm sai.
 - `toAbc` tách nốt dài ở vạch nhịp và ở đầu phách rồi nối lại, để dễ đọc như ảnh 1.
-- `makePdf` tự vẽ lại sheet, mỗi dòng một SVG, để ngắt trang giữa các dòng. Sheet trên màn hình phải vẽ cả bài trong một SVG, vì cách kia làm hỏng việc kéo nốt.
+- `makePdf` tự vẽ lại sheet, mỗi dòng một SVG, để ngắt trang giữa các dòng. Sheet trên màn hình phải vẽ cả bài trong một SVG, vì cách kia làm hỏng việc kéo nốt nếu sau này cần. Bản này sửa bằng nút và phím, chưa kéo được.
 - `toAbc` viết bè phụ của tay phải thành bè thứ hai trên cùng khuông, khi nó không cùng nhịp với giai điệu.
 - Nghe lại phải dùng `toPlayback`, không dùng phần phát nhạc có sẵn của abcjs. Khi một nốt có dấu thăng giáng được nối qua vạch nhịp, abcjs quên dấu đó ở các nốt sau và đánh sai.
 - Web và `makePdf` tự viết tên bài và tác giả, không để abcjs viết. abcjs vẽ tên dài tràn ra ngoài trang, và đổi `%` thành ký tự rộng `％`. Tên có ký tự mà font không có, như tiếng Nhật hay emoji, vào PDF dưới dạng hình.
@@ -307,6 +311,19 @@ Theo ảnh trang Mintlify mà người dùng gửi ngày 29/12, bản lưu ở `
 - **Nút**: góc bo nhỏ. Nút chính nền đen chữ trắng có dấu `›`, nút phụ nền trắng viền mảnh.
 - **Thẻ**: bo góc vừa, viền mảnh, nền `#faf8f5`. Tờ sheet nằm trên thẻ trắng.
 - **Hình trang trí**: các đường cong song song màu xanh trong ảnh rất giống khuông nhạc. App dùng năm đường.
+
+### Sửa sheet
+
+Nút "Sửa" bật chế độ sửa. Lúc đó bấm vào nốt là chọn nốt và nghe riêng nốt đó, còn bình thường thì bài phát từ nốt được bấm.
+
+- **Đang chọn một nốt hoặc dấu lặng**: đổi cao độ, độ dài, vị trí, hợp âm và nhịp, xoá hoặc thêm nốt. Nút "Đầu ô nhịp" dùng khi vạch nhịp nằm sai chỗ.
+- **Chưa chọn gì**: đổi giọng cả bài và cách đánh tay trái.
+- **Ô hợp âm chỉ hiện hợp âm viết đúng tại chỗ đang chọn.** Chữ mờ trong ô là hợp âm đang có hiệu lực. Xoá trống thì hợp âm đứng trước kéo dài tiếp. Hai tay chép từ bản thu không có ô này, vì sheet đó không ghi hợp âm.
+- **Bấm "Nghe sheet" thì phát từ nốt đang chọn**, để sửa xong nghe lại ngay.
+- **Phím tắt**: mũi tên lên xuống đổi nửa cung, thêm Shift là một quãng tám, trái phải sang nốt bên cạnh, Delete xoá, Ctrl+Z hoặc ⌘Z hoàn tác, Esc bỏ chọn.
+- Nốt đang chọn có quầng sáng, để phân biệt với nốt đang phát.
+- Các việc làm được tại một chỗ nằm trong `lib/corrections.ts`. Nút và phím tắt đều lấy từ đó.
+- Phần đã sửa mất khi tải lại trang. Bước 5 phải quyết định có giữ lại trên máy của người dùng không, vì lúc đó là bài thật.
 
 ### Ba ngôn ngữ: Việt, Anh, Đức
 
@@ -373,7 +390,7 @@ Với chính bài đó, chạy `packages/score`, không chỉnh tay chỗ nào:
 
 - Cả 345 nốt Transkun nghe được, sau khi bỏ các nốt chỉ chạm nhẹ, đều có trên sheet. Khi phát lại, một nửa số nốt lệch dưới 8 ms, 95% lệch dưới 38 ms. Mốc giây của phách được dựng lại từ các file thử cũ, chưa phải lấy thẳng từ SheetSage2.
 - Hai trong ba ô nhịp lạ và ranh giới các đoạn `8va` ra đúng như bản chỉnh tay.
-- Ô nhịp lạ thứ ba thì chưa. SheetSage2 đặt vạch nhịp muộn một phách từ đó, nên ba ô cuối lệch một phách. Nốt vẫn đúng, và lệnh `shiftBarlines` ở bước 6 sửa được.
+- Ô nhịp lạ thứ ba thì chưa. SheetSage2 đặt vạch nhịp muộn một phách từ đó, nên ba ô cuối lệch một phách. Nốt vẫn đúng, và nút "Đầu ô nhịp" sửa được bằng một lần bấm.
 
 Trang web ở bước 4, chạy bản đã build trong Chrome trên Mac, ở ba cỡ màn hình:
 
@@ -428,8 +445,8 @@ Bằng cách đọc nguồn gốc:
 ## Các bước
 
 1. ~~Nghe thử bằng demo có sẵn~~: đã xong với một bài piano độc tấu.
-2. **Thử hai đường nối dễ hỏng nhất**: NAS lấy tiếng một link YouTube từ một container đã khoá như mục Bảo mật và đã qua phép thử ở đó, và Worker gửi WAV tới một Space rồi nhận kết quả. Bước này cần tài khoản Hugging Face và NAS. Trong lúc chờ thì làm bước 3 và 4.
-3. ~~`packages/score` với test~~: đã xong. `applyEdit` làm ở bước 6. Dữ liệu trong test là đoạn nhạc tự tạo hoặc nhạc đã hết bản quyền, vì repo có thể public. Bài đã thử chỉ dùng để xem trên máy.
+2. **Thử hai đường nối dễ hỏng nhất**: NAS lấy tiếng một link YouTube từ một container đã khoá như mục Bảo mật và đã qua phép thử ở đó, và Worker gửi WAV tới một Space rồi nhận kết quả. Nửa Hugging Face chờ đến khoảng 29/1/2027, khi tài khoản đủ 30 ngày. Nửa NAS không cần tài khoản nên thử trước được.
+3. ~~`packages/score` với test~~: đã xong. Dữ liệu trong test là đoạn nhạc tự tạo hoặc nhạc đã hết bản quyền, vì repo có thể public. Bài đã thử chỉ dùng để xem trên máy.
 4. ~~Web với dữ liệu mẫu~~: đã xong, với hai bài đã hết bản quyền trong `lib/sample.ts`. Nút đổi sang bản thu gốc cần file nhạc, nên nối vào ở bước 5.
 5. **Nối thật**: file trước, rồi link YouTube. Đưa lên mạng ngay từ bước này.
-6. **Sửa** nốt, hợp âm, vạch nhịp, có undo.
+6. ~~Sửa nốt, hợp âm, vạch nhịp, có hoàn tác~~: đã xong, làm trước bước 5 trong lúc chờ tài khoản Hugging Face.

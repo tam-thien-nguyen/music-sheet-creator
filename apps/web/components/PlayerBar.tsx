@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useText } from "@/lib/language";
 import { formatTime } from "@/lib/text";
 import { Button } from "./Button";
@@ -14,11 +14,16 @@ type PlayerBarProps = {
   onPause: () => void;
   onSeek: (position: number) => void;
   onPdf: () => void;
+  isEditing: boolean;
+  onEditing: () => void;
+  /** The tools for corrections. */
+  children: ReactNode;
 };
 
 /** Stays at the bottom of the window as long as the sheet is on the screen. */
 export function PlayerBar(props: PlayerBarProps) {
   const { status, position, length, isMakingPdf, error, onPlay, onPause, onSeek, onPdf } = props;
+  const { isEditing, onEditing, children } = props;
   const text = useText();
   const isPlaying = status === "playing";
   return (
@@ -28,7 +33,8 @@ export function PlayerBar(props: PlayerBarProps) {
           {error}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:gap-x-5">
+      {children}
+      <div className={`flex flex-wrap items-center gap-x-2 gap-y-2 *:max-sm:px-3 sm:gap-x-5 ${isEditing ? "pt-3" : ""}`}>
         <Button
           disabled={status === "loading"}
           aria-busy={status === "loading"}
@@ -38,7 +44,10 @@ export function PlayerBar(props: PlayerBarProps) {
           {status === "loading" ? <Spinner /> : <Icon path={isPlaying ? "M3 2h3v10H3zM8 2h3v10H8z" : "M3 1.5v11l9-5.5z"} />}
           {status === "loading" ? text.player.loading : isPlaying ? text.player.pause : text.player.play}
         </Button>
-        <div className="flex w-full items-center gap-3 text-sm tabular-nums sm:w-auto sm:flex-1">
+        {/* On a phone the tools take this room, and the selected note says where the song goes on. */}
+        <div
+          className={`flex w-full items-center gap-3 text-sm tabular-nums *:max-sm:px-0 sm:w-auto sm:flex-1 ${isEditing ? "max-sm:hidden" : ""}`}
+        >
           <span>{formatTime(position)}</span>
           <input
             type="range"
@@ -54,6 +63,9 @@ export function PlayerBar(props: PlayerBarProps) {
           />
           <span className="text-muted">{formatTime(length)}</span>
         </div>
+        <Button onClick={onEditing} className="order-1 sm:order-0">
+          {isEditing ? text.edit.close : text.edit.open}
+        </Button>
         <Button
           primary
           disabled={isMakingPdf}

@@ -9,8 +9,18 @@ export type Layout = {
   onePictureForEachLine?: boolean;
 };
 
-/** `start` and `end` count sixteenths, like the score. A note that is tied over a bar line is drawn as two. */
-export type DrawnNote = { element: SVGElement; start: number; end: number };
+/**
+ * A stem with its notes, or a rest, which has no heads. `start` and `end` count sixteenths, like the score. A note that
+ * is tied over a bar line is drawn as two. `char` is its position in the ABC, and the lowest head comes first.
+ */
+export type DrawnNote = {
+  element: SVGElement;
+  heads: SVGElement[];
+  char: number;
+  hand: "right" | "left";
+  start: number;
+  end: number;
+};
 
 /** Has to be loaded before the first drawing, because abcjs measures every text and remembers its size. */
 export const SHEET_FONT = "NotoSerif";
@@ -121,6 +131,9 @@ function fitWidth(host: HTMLElement, width: number) {
   host.style.paddingBottom = `${(100 * baseVal.height) / width}%`;
 }
 
+/** What abcjs drew for a note. It is missing in the types. */
+type Drawing = { elemset?: SVGElement[]; heads: { pitch: number; graphelem: SVGElement }[] };
+
 function notesOf(tune: TuneObject): DrawnNote[] {
   const ends = new Map<string, number>();
   return tune.lines.flatMap(({ staff = [] }) =>
@@ -131,8 +144,17 @@ function notesOf(tune: TuneObject): DrawnNote[] {
           const start = ends.get(`${i} ${j}`) ?? 0;
           const end = start + 16 * item.duration;
           ends.set(`${i} ${j}`, end);
-          const element = "abselem" in item && (item.abselem as { elemset: SVGElement[] }).elemset[0];
-          return item.pitches && element ? [{ element, start, end }] : [];
+          const { elemset, heads } = (item as unknown as { abselem: Drawing }).abselem;
+          // A rest that belongs to an inner voice is not drawn.
+          if (!elemset?.[0]) return [];
+          return {
+            element: elemset[0],
+            heads: [...heads].sort((a, b) => a.pitch - b.pitch).map((head) => head.graphelem),
+            char: item.startChar,
+            hand: i === 0 ? "right" : "left",
+            start,
+            end,
+          } satisfies DrawnNote;
         }),
       ),
     ),

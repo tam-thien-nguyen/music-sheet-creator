@@ -13,6 +13,7 @@ const LOOK_AHEAD = 3;
 const START_DELAY = 0.1;
 /** How fast a released string dies, as the time constant of the fade. */
 const RELEASE = 0.15;
+const STRIKE_SECONDS = 0.5;
 const LEVELS: Record<PlayedNote["hand"], number> = { right: 1, left: 0.6 };
 
 /** The nearest recorded key. Every third one was recorded, from the lowest A to the highest C. */
@@ -72,6 +73,25 @@ export function createPlayer() {
     return sound;
   };
 
+  /** One note alone, to hear what was clicked. */
+  const strike = async (pitch: number) => {
+    audio ??= openAudio();
+    const { context, output } = audio;
+    void context.resume();
+    const { file, rate } = soundFor(pitch);
+    try {
+      const buffer = await load(context, file);
+      const source = new AudioBufferSourceNode(context, { buffer, playbackRate: rate });
+      const gain = new GainNode(context);
+      gain.gain.setTargetAtTime(0, context.currentTime + STRIKE_SECONDS, RELEASE);
+      source.connect(gain).connect(output);
+      source.start();
+      source.stop(context.currentTime + STRIKE_SECONDS + 7 * RELEASE);
+    } catch {
+      // The sheet can be corrected without sound, and the play button tells about the problem.
+    }
+  };
+
   const isOn = () => state.status === "playing" || state.status === "loading";
 
   return {
@@ -81,6 +101,7 @@ export function createPlayer() {
       return () => listeners.delete(listener);
     },
     play,
+    strike,
     pause: () => stopAt(state.position),
     stop: () => stopAt(0),
     seek: (position: number) => (isOn() ? void play(position) : stopAt(position)),

@@ -6,10 +6,11 @@ type SheetViewProps = {
   composer: string;
   /** The place for the drawing. */
   container: RefObject<HTMLDivElement | null>;
-  onClick: (target: Element) => void;
+  isEditing: boolean;
+  onClick: (target: Element, y: number) => void;
 };
 
-export function SheetView({ title, composer, container, onClick }: SheetViewProps) {
+export function SheetView({ title, composer, container, isEditing, onClick }: SheetViewProps) {
   const text = useText();
   return (
     <article className="rounded-lg border border-line bg-white px-2 pt-8 pb-10 sm:px-10 sm:pt-12 sm:pb-14">
@@ -20,8 +21,8 @@ export function SheetView({ title, composer, container, onClick }: SheetViewProp
           ref={container}
           role="img"
           aria-label={text.sheet.label(title)}
-          className="sheet font-serif"
-          onClick={(event) => onClick(event.target as Element)}
+          className={`sheet font-serif ${isEditing ? "editing" : ""}`}
+          onClick={(event) => onClick(event.target as Element, event.clientY)}
         />
       </div>
     </article>

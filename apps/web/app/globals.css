@@ -18,6 +18,13 @@ html {
   @media (width >= 40rem) {
     scroll-padding-bottom: 88px;
   }
+  /* The tools for corrections need more room. */
+  &:has(.editing) {
+    scroll-padding-bottom: 276px;
+    @media (width >= 40rem) {
+      scroll-padding-bottom: 220px;
+    }
+  }
   @media (prefers-reduced-motion: no-preference) {
     scroll-behavior: smooth;
   }
@@ -56,6 +63,22 @@ body {
   }
   .sounding path:not(.abcjs-ledger) {
     fill: var(--color-accent);
+  }
+  &.editing .abcjs-rest {
+    cursor: pointer;
+    path {
+      stroke: transparent;
+      stroke-width: 14px;
+      pointer-events: all;
+    }
+  }
+  /* A halo tells the selected note from those that sound. */
+  .abcjs-note path.selected,
+  .selected path:not(.abcjs-ledger, .abcjs-stem),
+  &.editing .abcjs-rest.selected path {
+    fill: var(--color-accent);
+    stroke: rgb(10 127 87 / 0.22);
+    stroke-linejoin: round;
   }
 }
 
