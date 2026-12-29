@@ -1,0 +1,13 @@
+{
+  "name": "@music-sheet-creator/score",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "abcjs": "6.7.3",
+    "typescript": "^5"
+  }
+}
