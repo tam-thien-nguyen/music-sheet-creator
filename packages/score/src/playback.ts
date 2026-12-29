@@ -1,8 +1,18 @@
 import { arrangeLeftHand } from "./arrange";
-import { interpolate } from "./numbers";
 import type { Format, Note, PlayedNote, Score } from "./types";
 
 const GRACE_SECONDS = 0.07;
+
+/**
+ * The second in the recording at which a place in the score, in sixteenths, was played. Copies no arrays, because a
+ * long song asks ten thousand times.
+ */
+export function timeAt({ timing }: Pick<Score, "timing">, start: number): number {
+  const after = timing.findIndex((beat) => beat.start > start);
+  const next = after === -1 ? timing.length - 1 : Math.max(1, after);
+  const [from, to] = [timing[next - 1], timing[next]];
+  return from.time + ((start - from.start) * (to.time - from.time)) / (to.start - from.start);
+}
 
 /** The sheet as notes to play, at the pace of the recording. A lead sheet plays its chords, so a wrong one is heard. */
 export function toPlayback(score: Score, format: Format): PlayedNote[] {
@@ -11,11 +21,9 @@ export function toPlayback(score: Score, format: Format): PlayedNote[] {
   const left = arrangeLeftHand(
     format === "piano" ? score : { ...score, accompaniment: { type: "arranged", pattern: "block" } },
   );
-  const starts = score.timing.map(({ start }) => start);
-  const times = score.timing.map(({ time }) => time);
   const play = (note: Note, hand: PlayedNote["hand"]): PlayedNote[] => {
-    const start = interpolate(starts, times, note.start);
-    const end = interpolate(starts, times, note.start + note.duration);
+    const start = timeAt(score, note.start);
+    const end = timeAt(score, note.start + note.duration);
     const grace = (note.grace ?? []).map((pitch, i, all) => ({
       start: Math.max(0, start - (all.length - i) * GRACE_SECONDS),
       end: start - (all.length - i - 1) * GRACE_SECONDS,

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { fromTranscription, toPlayback, type PlayedNote, type Score } from "./index";
+import { fromTranscription, timeAt, toPlayback, type PlayedNote, type Score } from "./index";
 import { FOUR, line, perform, type Written } from "./perform";
 
 const melody = line(0, [4, 76], [4, 77], [8, 79], [16, 72], [16, 74]);
@@ -59,4 +59,10 @@ test("grace notes sound right before their note, and never before the recording 
     [75, "0.98", "1.05"],
     [77, "1.05", "2.05"],
   ]);
+});
+
+test("every place of the score has its second, also between and outside of the beats", () => {
+  const timing = [{ start: 0, time: 1 }, { start: 4, time: 2 }, { start: 8, time: 4 }];
+  expect([0, 2, 4, 5, 8, 12].map((start) => timeAt({ timing }, start))).toEqual([1, 1.5, 2, 2.5, 4, 6]);
+  expect(timeAt({ timing }, -4)).toBe(0);
 });
