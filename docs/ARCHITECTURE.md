@@ -79,7 +79,7 @@ Worker giữ một danh sách địa chỉ theo thứ tự ưu tiên trong biế
 `services/youtube` chạy được trên cả NAS và máy tính ở nhà cùng lúc. Hai máy dùng chung một khoá Cloudflare Tunnel. Máy này tắt thì máy kia thay, không phải sửa gì ở Worker.
 
 - **Khi cả hai cùng bật**, [Cloudflare tự chọn máy](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-availability/), không chia đều và không cho mình chọn. Vì vậy hai máy phải chạy cùng một image và cùng cấu hình.
-- **Một image cho cả chip Intel và chip Apple**, tức là `linux/amd64` cho NAS và `linux/arm64` cho Mac đời mới. yt-dlp, Node và ffmpeg trong image phải có bản cho cả hai.
+- **Một image cho cả chip Intel và chip Apple**, tức là `linux/amd64` cho NAS và `linux/arm64` cho Mac đời mới. Image dựng từ Alpine Linux, nơi Python và Node có sẵn bản cho cả hai. Không có ffmpeg, vì trình duyệt tự tách tiếng.
 - **Đường hầm chỉ chuyển máy khi `cloudflared` mất kết nối.** NAS còn bật mà yt-dlp lỗi thì Cloudflare vẫn gửi yêu cầu tới NAS, và link nào cũng hỏng dù máy kia vẫn tốt. Vì vậy `cloudflared` phải dừng khi phần YouTube bị lỗi, và chạy lại khi phần đó hết lỗi.
 - Phần YouTube tự kiểm tra đều đặn, rồi tự bật và tắt `cloudflared`. Cả hai nằm trong cùng một container, nên không cần quyền điều khiển Docker. `depends_on` của Docker Compose không đủ, vì nó chỉ kiểm tra lúc khởi động.
 - **Một video lỗi không phải là máy lỗi.** Video riêng tư hay đã xoá chỉ trả mã lỗi `download`. Chỉ khi video dùng để kiểm tra cũng không tải được nhiều lần liền thì mới dừng `cloudflared`.
@@ -292,7 +292,7 @@ GET  /api/jobs/:id          -> Transcription, chờ đến khi xong
 | Tiếng piano khi nghe lại | [Salamander Grand Piano](https://archive.org/details/SalamanderGrandPianoV3) của Alexander Holm, 30 file mp3 qua gói `@audio-samples/piano-mp3-velocity8` | CC BY 3.0, phải ghi tên tác giả trên trang |
 | Tạo PDF | [jsPDF](https://github.com/parallax/jsPDF) và [svg2pdf.js](https://github.com/yWorks/svg2pdf.js), font Noto Serif | MIT, font theo OFL |
 | Tách tiếng khỏi file | [Mediabunny](https://mediabunny.dev) | MPL-2.0 |
-| Tải YouTube | [yt-dlp](https://github.com/yt-dlp/yt-dlp) kèm `yt-dlp-ejs` và ffmpeg | Unlicense; ffmpeg có giấy phép riêng |
+| Tải YouTube | [yt-dlp](https://github.com/yt-dlp/yt-dlp) kèm `yt-dlp-ejs`, chạy với Node | Unlicense; Node theo MIT |
 | Đưa bản mới lên | Cloudflare tự build từ GitHub, như karaoke. Không cần Mac | gói miễn phí |
 | Đường vào nhà | hai Cloudflare Tunnel, mỗi cái một tên miền con mới | Apache-2.0 |
 
@@ -353,17 +353,17 @@ Yêu cầu của người dùng, không đổi nếu họ chưa đồng ý. Mọ
 | --- | --- | --- |
 | Đích của đường hầm | file cấu hình nằm sẵn trong image, chỉ có một đích là chương trình YouTube trong chính container đó. Yêu cầu khác nhận 404 | vào DSM, thư mục chung hay máy khác qua đường hầm |
 | Cấu hình đường hầm nằm ở nhà | dùng [đường hầm quản lý bằng file](https://developers.cloudflare.com/tunnel/advanced/local-management/configuration-file/), không dùng loại chỉ có token | người lấy được tài khoản Cloudflare cũng không trỏ đường hầm sang DSM được. Với loại chỉ có token, đích nằm trên Cloudflare và đổi được từ xa |
-| Một container duy nhất | `cloudflared` và phần YouTube nằm chung một image. Không gắn `docker.sock` | điều khiển các container khác, tức là điều khiển cả NAS |
+| Chỉ một container nhận yêu cầu | `cloudflared` và phần YouTube nằm chung một container. Container thứ hai, `gate`, dùng cùng image, chỉ dựng luật chặn ở dòng dưới và không nhận gì từ đâu. Không gắn `docker.sock` | điều khiển các container khác, tức là điều khiển cả NAS |
 | Không thấy file của NAS | không gắn thư mục nào. Ổ đĩa của container chỉ đọc, file tạm nằm trong RAM | đọc, sửa hay xoá dữ liệu trên NAS |
 | Quyền thấp nhất | không phải root, `cap_drop: ALL`, `no-new-privileges`, không `privileged`, không `network_mode: host`, có giới hạn RAM và CPU | leo quyền, làm NAS đứng máy |
-| Không gọi được mạng trong nhà | tường lửa của NAS chặn dải mạng của container tới NAS và tới mọi địa chỉ trong nhà, chỉ cho ra internet | dùng container làm bàn đạp sang DSM, router hay máy khác. Mặc định Docker **không** chặn điều này |
+| Không gọi được mạng trong nhà | `gate` giữ mạng của container và chặn trong đó mọi địa chỉ riêng, gồm cả NAS. Phần YouTube dùng chung mạng này, chỉ chạy sau khi đã chặn xong, và không có quyền gỡ luật. `gate` hỏng thì phần YouTube không chạy | dùng container làm bàn đạp sang DSM, router hay máy khác. Mặc định Docker **không** chặn điều này |
 | Chỉ nhận mã video | 11 ký tự, chương trình tự dựng link YouTube | bắt container mở một địa chỉ khác |
 
 Khoá của đường hầm chỉ mở được đường hầm đó. Bản sao model trên NAS nằm ngoài container, và container không thấy nó. Đường hầm của máy AI dự phòng cũng theo hai lớp đầu.
 
 **Phải thử, không chỉ tin cấu hình.** Từ trong container, gọi cổng 5000 và 5001 của NAS, trang của router và một máy khác trong nhà: tất cả phải hỏng. Gọi YouTube thì phải được. Thử lại sau mỗi lần cập nhật DSM hay Container Manager. Chưa qua phép thử này thì chưa mở đường hầm.
 
-**Phần còn lại không chặn hết được:** container dùng chung nhân Linux với NAS. Một lỗ hổng của nhân có thể cho nó thoát ra. Cách giảm: cập nhật DSM, và quyền thấp nhất như trên.
+**Phần còn lại không chặn hết được:** container dùng chung nhân Linux với NAS. Một lỗ hổng của nhân có thể cho nó thoát ra. Cách giảm: cập nhật DSM, và quyền thấp nhất như trên. Container vẫn ra được internet, nên ai chiếm được nó thì dùng được đường mạng của nhà.
 
 ## Đã kiểm chứng
 
@@ -405,6 +405,12 @@ Bằng cách đọc nguồn gốc:
 - SheetSage2 cần Python 3.10 hoặc 3.11, và nhận thẳng mảng âm thanh.
 - Synology liệt kê DS918+ trong các máy dùng được Container Manager.
 - yt-dlp cần một JavaScript runtime cho YouTube. Node từ 22 trở lên dùng được với `--js-runtimes node`.
+- Container của phần YouTube chạy được trên Mac với mọi khoá quyền ở mục Bảo mật, và lấy tiếng một video 10 phút rưỡi trong 6 giây. 128 MB bộ nhớ là đủ.
+- Trên NAS (nhân Linux 4.4.302, chip Intel), Container Manager dựng được image từ Dockerfile, và cả năm phép thử đều đạt ngày 29/12/2026: đủ các khoá quyền, không gọi được NAS, router hay Mac, Node 24 chạy được, và yt-dlp lấy tiếng video đó trong 11 giây. Trước đó yt-dlp cũng lấy được trong cả bảy lần, từ 5 đến 13 giây.
+- Phải chọn tiếng tối đa hai kênh. Nếu không, yt-dlp lấy bản tiếng vòm: nặng gấp ba, và có khi là AC-3 mà trình duyệt không đọc được.
+- Docker trên Mac trả lời thay cho cả địa chỉ không có máy nào. Vì vậy khi chưa có luật chặn, phép thử mạng trong nhà trên Mac luôn hỏng.
+- `gate` trong `services/youtube` chặn được container vào mạng trong nhà mà vẫn để nó ra internet. Đã thử trên Mac: có luật thì qua phép thử, gỡ luật thì hỏng, phần YouTube không tự gỡ được, và khởi động lại thì luật tự trở lại. Docker trên Mac không cần chỉnh gì thêm.
+- Không đặt luật chặn trong tường lửa của NAS được. DSM đưa luật viết vào `INPUT` sang một danh sách riêng, `DOCKER-USER` không có tác dụng, và nhân Linux của NAS này không có bảng `raw`. [Một báo cáo](https://github.com/telnetdoogie-labs/synology-docker/issues/134) đo được rằng DSM dựng lại tường lửa khoảng 6 giây sau mỗi lần container khởi động hay dừng.
 - ZeroGPU cho tài khoản miễn phí tạo 2 Space, nếu đã xác nhận email và tài khoản trên 30 ngày. Mỗi ngày có 5 phút GPU. Hỗ trợ đúng PyTorch 2.8.0 và Python 3.10.13 mà model dùng được.
 - Gradio có API hai bước: gửi yêu cầu để lấy mã, rồi dùng mã đó lấy kết quả. Nó giữ các kết quả gần nhất trong bộ nhớ.
 - Score Studio cho người dùng đăng nhập bằng Hugging Face để dùng lượt của chính họ, nên cách đó làm được.
@@ -420,9 +426,6 @@ Bằng cách đọc nguồn gốc:
 - Worker gửi WAV tới một Space để riêng tư bằng token, và Space tự thức dậy sau khi ngủ.
 - `transcriber` chạy được trên máy ở nhà, và tốc độ khi máy không có GPU NVIDIA, gồm cả Mac.
 - **`services/youtube` trên hai máy cùng lúc**: chuyển máy khi một máy tắt, và dừng `cloudflared` khi yt-dlp lỗi.
-- **Tường lửa của NAS chặn container vào mạng trong nhà.** Chưa thử trên DSM 7. Trang tường lửa của DSM có thể chỉ chặn được đường tới chính NAS. Khi đó cần thêm luật cho các máy khác trong nhà, chạy mỗi lần NAS khởi động.
-- **Chặn mạng trong nhà trên Mac**, khi Mac chạy phần YouTube thay NAS. Docker trên Mac không có tường lửa giống NAS, nên phải tìm cách riêng.
-- **yt-dlp trên NAS.** Nó cần Node hoặc Deno để đọc YouTube. Node 24 chính thức cần Linux kernel từ 4.18, còn DSM 7 thường dùng 4.4. Nếu hỏng thì thử Node 22.
 - Tách tiếng, nghe sheet và tải PDF trên iPhone, và trên Safari hay Firefox nói chung. Nút gạt im lặng của iPhone có thể làm mất tiếng.
 
 ## Rủi ro
@@ -445,7 +448,7 @@ Bằng cách đọc nguồn gốc:
 ## Các bước
 
 1. ~~Nghe thử bằng demo có sẵn~~: đã xong với một bài piano độc tấu.
-2. **Thử hai đường nối dễ hỏng nhất**: NAS lấy tiếng một link YouTube từ một container đã khoá như mục Bảo mật và đã qua phép thử ở đó, và Worker gửi WAV tới một Space rồi nhận kết quả. Nửa Hugging Face chờ đến khoảng 29/1/2027, khi tài khoản đủ 30 ngày. Nửa NAS không cần tài khoản nên thử trước được.
+2. **Thử hai đường nối dễ hỏng nhất**: NAS lấy tiếng một link YouTube từ một container đã khoá như mục Bảo mật và đã qua phép thử ở đó, và Worker gửi WAV tới một Space rồi nhận kết quả. Nửa Hugging Face chờ đến khoảng 29/1/2027, khi tài khoản đủ 30 ngày. *Nửa NAS đã xong: `services/youtube` là bộ thử, chạy lại sau mỗi lần cập nhật DSM hay Container Manager.*
 3. ~~`packages/score` với test~~: đã xong. Dữ liệu trong test là đoạn nhạc tự tạo hoặc nhạc đã hết bản quyền, vì repo có thể public. Bài đã thử chỉ dùng để xem trên máy.
 4. ~~Web với dữ liệu mẫu~~: đã xong, với hai bài đã hết bản quyền trong `lib/sample.ts`. Nút đổi sang bản thu gốc cần file nhạc, nên nối vào ở bước 5.
 5. **Nối thật**: file trước, rồi link YouTube. Đưa lên mạng ngay từ bước này.

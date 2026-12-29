@@ -1,0 +1,50 @@
+# Every line under "locks" is required, see "Trên NAS chỉ có một container" in docs/ARCHITECTURE.md.
+name: sheet-youtube
+services:
+  # Owns the network and closes the way home. Takes nothing in from anywhere.
+  gate:
+    build: .
+    image: sheet-youtube
+    command: ["sh", "/app/gate.sh"]
+    restart: "no"
+    init: true
+    healthcheck:
+      test: ["CMD", "test", "-e", "/run/closed"]
+      interval: 5s
+    # The router's own name server is an address at home, and those are blocked.
+    dns: ["1.1.1.1", "9.9.9.9"]
+    # Locks. The two rights count only inside this network, not on the NAS.
+    user: "0:0"
+    read_only: true
+    tmpfs: ["/run:size=1m,mode=755,noexec,nosuid,nodev"]
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 32m
+    cpu_shares: 256
+
+  # The same image. Only the gate builds it.
+  youtube:
+    image: sheet-youtube
+    pull_policy: never
+    restart: "no"
+    environment:
+      # Addresses at home that this container must not reach: the NAS, the router and one more device.
+      HOME_ADDRESSES: ${HOME_ADDRESSES:?Write the addresses into .env}
+    # Locks. Nothing of the NAS is mounted.
+    network_mode: service:gate
+    depends_on:
+      gate:
+        condition: service_healthy
+    user: "10001:10001"
+    read_only: true
+    tmpfs: ["/tmp:size=256m,mode=1777,noexec,nosuid,nodev"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    # The kernel of a Synology NAS has no hard limit for the CPU. This one gives way to everything else.
+    cpu_shares: 256
+networks:
+  default:
+    # The rules of the gate are for IPv4.
+    enable_ipv6: false

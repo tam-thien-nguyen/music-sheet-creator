@@ -4,10 +4,10 @@ Web app làm sheet piano từ link YouTube, file nhạc hoặc video. Kết qu�
 
 ## Đang ở đâu
 
-Bước 3 (`packages/score`), bước 4 (`apps/web` với bài mẫu) và bước 6 (sửa sheet) đã xong. Các bước nằm ở cuối tài liệu thiết kế.
+Bước 3 (`packages/score`), bước 4 (`apps/web` với bài mẫu), bước 6 (sửa sheet) và nửa NAS của bước 2 (`services/youtube`) đã xong. Các bước nằm ở cuối tài liệu thiết kế.
 
-- **Làm tiếp**: bước 2, rồi bước 5. Nửa Hugging Face của bước 2 chờ đến khoảng 29/1/2027. Nửa NAS không cần tài khoản, thử trước được.
-- **Cần người dùng cho bước 2**: tài khoản Hugging Face đã xác nhận email và trên 30 ngày (tạo khoảng 29/12/2026), và một lần thử lấy tiếng YouTube trên NAS. Họ tự đăng nhập và tự thao tác trên NAS, Claude chỉ đưa từng bước.
+- **Làm tiếp**: nửa Hugging Face của bước 2, chờ đến khoảng 29/1/2027, rồi bước 5. Phần YouTube của bước 5 không cần Hugging Face, làm trước được.
+- **Cần người dùng cho bước 2**: tài khoản Hugging Face đã xác nhận email và trên 30 ngày (tạo khoảng 29/12/2026). Họ tự đăng nhập và tự thao tác trên NAS, Claude chỉ đưa từng bước.
 
 ## Đã chốt, không đổi nếu người dùng chưa đồng ý
 
