@@ -48,7 +48,7 @@ Trình duyệt gọi NAS qua Worker và Cloudflare Tunnel, không gọi thẳng.
 | --- | --- | --- |
 | **Cloudflare** | trang web, mật khẩu, chuyển yêu cầu | cả app dừng |
 | **Hugging Face** | chạy AI | dùng máy dự phòng ở nhà, nếu có |
-| **NAS** | lấy tiếng từ YouTube, giữ đường hầm vào nhà | máy tính ở nhà làm thay, nếu nó đang chạy phần YouTube. Không có máy nào thì link YouTube và máy dự phòng AI dừng, gửi file vẫn chạy |
+| **NAS** | lấy tiếng từ YouTube, giữ đường hầm của phần YouTube | máy tính ở nhà làm thay, nếu nó đang chạy phần YouTube. Không có máy nào thì chỉ link YouTube dừng, gửi file vẫn chạy |
 
 | Dữ liệu | Chủ | Sống bao lâu |
 | --- | --- | --- |
@@ -70,7 +70,7 @@ Worker và NAS không giữ gì. Không có database, không có danh sách bài
 | **Hugging Face ZeroGPU** | 0 đồng, 5 phút GPU mỗi ngày cho mỗi tài khoản | mặc định |
 | **Máy tính bất kỳ ở nhà**: Mac, Windows hoặc Linux, RAM từ 8 GB | 0 đồng nếu có sẵn máy, không giới hạn lượt | khi Hugging Face hết lượt, hỏng hoặc đổi điều kiện |
 
-Worker giữ một danh sách địa chỉ theo thứ tự ưu tiên trong biến `TRANSCRIBERS`. Nơi đầu không nhận thì thử nơi kế tiếp. Máy ở nhà có địa chỉ nhờ đường hầm của NAS. Thêm hoặc bỏ một máy là sửa biến này, không sửa code.
+Worker giữ một danh sách địa chỉ theo thứ tự ưu tiên trong biến `TRANSCRIBERS`. Nơi đầu không nhận thì thử nơi kế tiếp. Máy ở nhà tự chạy `cloudflared` và có đường hầm riêng, không cần NAS. Thêm hoặc bỏ một máy là sửa biến này, không sửa code.
 
 Để đổi máy lúc nào cũng được, giữ một bản sao của model (khoảng 3 GB) trên NAS.
 
@@ -85,7 +85,7 @@ Worker giữ một danh sách địa chỉ theo thứ tự ưu tiên trong biế
 - **Một video lỗi không phải là máy lỗi.** Video riêng tư hay đã xoá chỉ trả mã lỗi `download`. Chỉ khi video dùng để kiểm tra cũng không tải được nhiều lần liền thì mới dừng `cloudflared`.
 - Cả hai máy cùng dừng thì Worker không gọi được đường hầm và trả `youtube-off`.
 
-**Cần chốt khi làm bước 5:** máy dự phòng AI đang dùng chung đường hầm này, nên `cloudflared` dừng thì nó cũng mất đường vào. Đề xuất: máy AI chạy `cloudflared` riêng với khoá riêng, cũng miễn phí.
+**Hai đường hầm, mỗi việc một đường.** Phần YouTube và máy AI dự phòng có khoá Cloudflare Tunnel riêng. Nếu đi chung, yt-dlp lỗi trên mọi máy thì đường hầm đóng, và máy AI vẫn tốt mà không gọi được. Đi riêng thì mỗi phần bật, tắt hoặc chuyển máy mà không ảnh hưởng phần kia. Một máy chạy cả hai phần thì chạy hai `cloudflared`.
 
 ### Hết 5 phút GPU thì sao
 
@@ -287,7 +287,7 @@ GET  /api/jobs/:id          -> Transcription, chờ đến khi xong
 | Tách tiếng khỏi file | [Mediabunny](https://mediabunny.dev) | MPL-2.0 |
 | Tải YouTube | [yt-dlp](https://github.com/yt-dlp/yt-dlp) kèm `yt-dlp-ejs` và ffmpeg | Unlicense; ffmpeg có giấy phép riêng |
 | Đưa bản mới lên | Cloudflare tự build từ GitHub, như karaoke. Không cần Mac | gói miễn phí |
-| Đường vào nhà | Cloudflare Tunnel, tên miền con mới | Apache-2.0 |
+| Đường vào nhà | hai Cloudflare Tunnel, mỗi cái một tên miền con mới | Apache-2.0 |
 
 Vì sao SheetSage2: một model cho cả giai điệu, hợp âm, nhịp và giọng. Theo số liệu của chính tác giả, F1 giai điệu giọng hát trên RWC-Pop là 82,5%, còn bản SheetSage đầu là 62,7%. Hợp âm trưởng/thứ đúng 64–90% tuỳ bộ dữ liệu.
 
@@ -308,13 +308,13 @@ Theo ảnh trang Mintlify mà người dùng gửi ngày 29/12, bản lưu ở `
 ## Bảo mật và chi phí
 
 - Container trên NAS không gắn thư mục nào của NAS và không chạy bằng quyền root. Nó chỉ có một việc: nhận mã video, trả tiếng.
-- Không mở cổng nào của router. Đường hầm chỉ nhận yêu cầu có khoá của Worker. Không đưa trang quản lý DSM ra internet.
+- Không mở cổng nào của router. Cả hai đường hầm chỉ nhận yêu cầu có khoá của Worker. Không đưa trang quản lý DSM ra internet.
 - Mọi API đều cần đăng nhập. Mật khẩu chung đổi lấy một cookie `HttpOnly`, ký bằng khoá sinh từ chính mật khẩu, nên đổi mật khẩu là mọi người phải vào lại. Giới hạn số lần thử theo IP.
 - Mật khẩu của app, token Hugging Face và khoá của NAS nằm trong secrets của Cloudflare, không vào git và không xuống trình duyệt.
 - NAS chỉ nhận mã video 11 ký tự và tự dựng lại link, không chuyển nguyên chữ người dùng gõ cho yt-dlp.
 - Không có chỗ nào tự tính tiền. Tài khoản Hugging Face miễn phí hết lượt thì bị từ chối, không bị trừ tiền. Không nhập thẻ.
 - Âm thanh đi qua máy của Hugging Face khi phân tích. `transcriber` xoá file ngay khi nghe xong.
-- Máy dự phòng ở nhà chỉ nhận yêu cầu có đúng khoá, và chỉ qua đường hầm của NAS.
+- Máy dự phòng ở nhà chỉ nhận yêu cầu có đúng khoá, và chỉ qua đường hầm riêng của nó.
 
 ## Đã kiểm chứng
 
