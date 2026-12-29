@@ -6,8 +6,9 @@ Tài liệu này chốt thiết kế trước khi viết code. Ngày: 2026-12-29
 
 1. Người dùng dán link YouTube, hoặc chọn file mp3 hay video.
 2. App nghe bài và ghi lại giai điệu, hợp âm, nhịp, giọng.
-3. Sheet hiện trên web. Người dùng chọn format, sửa nốt hoặc hợp âm nếu muốn.
-4. Bấm **Tải PDF**.
+3. Sheet hiện trên web. Người dùng nghe lại sheet cạnh bản thu gốc để biết sheet đúng đến đâu.
+4. Người dùng chọn format, sửa nốt hoặc hợp âm nếu muốn.
+5. Bấm **Tải PDF**.
 
 Hai format, đổi qua lại bất cứ lúc nào:
 
@@ -34,8 +35,9 @@ yt-dlp <── link ─────── link YouTube
                             └── WAV ──────────────────> Worker ─────────────> Python + model
                                                                                    │
                         Score <── fromTranscription <── Worker <────────────── Transcription
-                          ├── toAbc ──> sheet trên màn hình, sửa được
-                          └── makePdf ─> file PDF
+                          ├── toAbc ──────> sheet trên màn hình, sửa được
+                          ├── toPlayback ─> nghe lại, so với bản thu
+                          └── makePdf ────> file PDF
 ```
 
 Trình duyệt gọi NAS qua Worker và Cloudflare Tunnel, không gọi thẳng.
@@ -118,8 +120,9 @@ type Score = {
 	version: 1
 	title: string
 	composer: string
-	tempo: number
+	tempo: number // số nốt đen mỗi phút
 	length: number
+	timing: { start: number; time: number }[] // mỗi phách rơi vào giây thứ mấy của bản thu
 	meters: Change<Meter>[]
 	keys: Change<Key>[]
 	chords: Change<Chord | null>[] // null là không có hợp âm
@@ -146,6 +149,7 @@ Quy tắc:
 
 - Hợp âm chỉ nằm ở `chords`. Tay trái kiểu `arranged`, dấu lặng, dấu nối, dấu thăng giáng và vạch nhịp đều được tính ra, nên không thể lệch nhau.
 - `start` đếm từ phách đầu tiên của bài. Dời vạch nhịp chỉ đổi `meters`, không đụng nốt nào.
+- `timing` giữ chỗ nhanh chậm của người đàn. Nó chỉ dùng để nghe lại, không hiện trên giấy. Sửa nốt hay dời vạch nhịp không làm nó đổi.
 - Phần trước `meters[0].start` là ô nhịp lấy đà, như đầu ảnh 1.
 - `melody` xếp theo thời gian và không chồng nhau. Nốt trong `accompaniment` thì chồng nhau được, vì một tay bấm nhiều nốt cùng lúc.
 - Đổi hợp âm không làm đổi phần đệm kiểu `recorded`, vì đó là nốt đã chép.
@@ -212,9 +216,12 @@ fromTranscription(t: Transcription, title: string): Score
 applyEdit(score: Score, edit: Edit): Score
 arrangeLeftHand(score: Score): Note[]
 toAbc(score: Score, format: Format): Sheet
+toPlayback(score: Score, format: Format): PlayedNote[]
 parseChord(text: string): Chord | undefined // "Bm/D"
+chordName(chord: Chord): string // ngược lại với parseChord
 
 type Sheet = { abc: string; noteAt(char: number): string | undefined } // nốt nào được click
+type PlayedNote = { start: number; end: number; pitch: number; hand: "right" | "left" } // giây của bản thu
 
 // apps/web
 extractAudio(file: Blob): Promise<Blob> // WAV mono, 44,1 kHz
@@ -233,9 +240,9 @@ GET  /api/jobs/:id          -> Transcription, chờ đến khi xong
 - Worker chỉ chuyển dữ liệu đi qua, không đọc hết vào bộ nhớ. Gói miễn phí cho 10 ms CPU mỗi yêu cầu, và thời gian chờ mạng không bị tính.
 - `services/transcriber` dùng Gradio, vì ZeroGPU chỉ nhận Gradio. Lệnh xin GPU `@spaces.GPU` không có tác dụng gì ở máy khác, nên không cần hai bản code.
 - `fromTranscription` lấy giọng hát làm giai điệu. Ô nhịp nào không có giọng hát thì lấy giai điệu của nhạc cụ, ví dụ đoạn dạo đầu.
-- `fromTranscription` cũng dọn ba lỗi đã gặp ở bài thật đầu tiên:
+- `fromTranscription` viết giọng hát trầm lên một hoặc nhiều quãng tám, khi nốt ở giữa thấp hơn nốt Đô giữa đàn. Nếu không, giọng nam nằm quá thấp dưới khoá Sol. Nhạc cụ giữ nguyên quãng tám.
+- `fromTranscription` cũng dọn hai lỗi đã gặp ở bài thật đầu tiên:
   - Ô nhịp lẻ nửa phách đứng một mình giữa bài 4/4 được bỏ nửa phách thừa: 9/8 thành 4/4, 5/8 thành 2/4. Đó là chỗ người đàn chậm lại. Ô 2/4 thì giữ, vì nhạc pop có dùng.
-  - Đoạn quá cao được viết thấp xuống một quãng tám, kèm chữ `8va` và `loco`. abcjs không có ký hiệu này nên phải ghi bằng chữ.
   - Tên hợp âm viết theo giọng của bài: giọng Bb thì ghi `Bb`, `Eb`, không ghi `A#`, `D#`.
 - Với piano độc tấu, `services/transcriber` chạy hai model trên cùng một file, và `fromTranscription` ghép lại:
   - **Transkun** cho mọi nốt của cả hai tay. Giai điệu là nốt cao nhất của tay phải. Nốt của SheetSage2 chỉ dùng để nhận ra đâu là giai điệu, vì nó nghe sai quãng tám ở đoạn rất cao.
@@ -244,8 +251,13 @@ GET  /api/jobs/:id          -> Transcription, chờ đến khi xong
   - Chia tay theo khoảng trống lớn nhất giữa các nốt, và ranh giới đó chỉ đổi từ từ.
   - Nốt láy rất nhanh vào nốt chính thành `grace`, không thành hợp âm.
 - Người dùng tự chọn "piano độc tấu". App không đoán, vì đoán sai thì tay trái thành tiếng guitar hoặc bass.
+- `toAbc` viết đoạn quá cao thấp xuống một quãng tám, kèm chữ `8va` và `loco`. abcjs không có ký hiệu này nên phải ghi bằng chữ. `Score` vẫn giữ cao độ thật, nên nghe lại và đổi giọng không bị sai.
+- `toPlayback` đi theo `timing`, nên sheet và bản thu chạy cùng lúc. Người dùng đổi qua lại giữa hai bên ngay tại chỗ đang nghe. Ở format 1 nó đánh thêm hợp âm, để nghe được hợp âm sai.
 - `toAbc` tách nốt dài ở vạch nhịp và ở đầu phách rồi nối lại, để dễ đọc như ảnh 1.
 - `makePdf` tự vẽ lại sheet, mỗi dòng một SVG, để ngắt trang giữa các dòng. Sheet trên màn hình phải vẽ cả bài trong một SVG, vì cách kia làm hỏng việc kéo nốt.
+- `toAbc` viết bè phụ của tay phải thành bè thứ hai trên cùng khuông, khi nó không cùng nhịp với giai điệu.
+- Nghe lại phải dùng `toPlayback`, không dùng phần phát nhạc có sẵn của abcjs. Khi một nốt có dấu thăng giáng được nối qua vạch nhịp, abcjs quên dấu đó ở các nốt sau và đánh sai.
+- abcjs vẽ dấu `%` trong tên bài bằng ký tự rộng `％`. `makePdf` phải đổi lại thành `%`, giống với ♭ và ♯.
 - `makePdf` ghi dấu giáng và thăng của hợp âm bằng `b` và `#`. abcjs đổi chúng sang ♭ và ♯, font trong PDF không có hai ký hiệu đó, và `Bb` in ra thành `B`. Phải có test cho lỗi này, vì sheet vẫn trông bình thường.
 - File được tách tiếng trong trình duyệt, vì Cloudflare gói miễn phí chỉ cho mỗi lần gửi 100 MB. WAV khoảng 5,3 MB mỗi phút, nên mỗi bài dài tối đa 15 phút. 44,1 kHz là tốc độ Transkun cần.
 
@@ -267,6 +279,18 @@ GET  /api/jobs/:id          -> Transcription, chờ đến khi xong
 Vì sao SheetSage2: một model cho cả giai điệu, hợp âm, nhịp và giọng. Theo số liệu của chính tác giả, F1 giai điệu giọng hát trên RWC-Pop là 82,5%, còn bản SheetSage đầu là 62,7%. Hợp âm trưởng/thứ đúng 64–90% tuỳ bộ dữ liệu.
 
 **Phương án dự phòng**, nếu SheetSage2 không đủ tốt hoặc app cần dùng thương mại: [Demucs](https://github.com/adefossez/demucs) tách giọng, [GAME](https://github.com/openvpi/GAME) ghi nốt, [Beat This!](https://github.com/CPJKU/beat_this) tìm nhịp, [BTC](https://github.com/jayg996/BTC-ISMIR19) tìm hợp âm. Mã nguồn của cả bốn đều là MIT, nhưng phải ghép bốn phần, tự tìm giọng của bài và kiểm tra giấy phép của từng file model. `Transcription` giữ nguyên.
+
+## Giao diện
+
+Theo ảnh trang Mintlify mà người dùng gửi ngày 29/12, bản lưu ở `prototype/samples/web-style.png`. Chỉ lấy phong cách. Không chép logo, hình vẽ hay chữ của họ.
+
+- **Nền trắng, nhiều khoảng trống.** Cột giữa có hai đường kẻ dọc mảnh, các phần ngăn nhau bằng đường kẻ ngang mảnh. Không dùng bóng đậm.
+- **Màu**: chữ và nút chính `#08090a`, chữ phụ `#717d79`, nền thẻ `#faf8f5`, nền xanh nhạt `#ebf5f1`. Xanh lá chỉ dành cho mục đang chọn và nốt đang phát.
+- **Chữ**: tên trang và tên bài dùng Noto Serif, cùng font với PDF. Còn lại dùng Inter. Cả hai có đủ dấu tiếng Việt.
+- **Tiêu đề hai câu**: câu đầu đen, câu sau xám, có một vạch xanh ngắn ở lề trái.
+- **Nút**: góc bo nhỏ. Nút chính nền đen chữ trắng có dấu `›`, nút phụ nền trắng viền mảnh.
+- **Thẻ**: bo góc vừa, viền mảnh, nền `#faf8f5`. Tờ sheet nằm trên thẻ trắng.
+- **Hình trang trí**: các đường cong song song màu xanh trong ảnh rất giống khuông nhạc. App dùng năm đường.
 
 ## Bảo mật và chi phí
 
@@ -299,7 +323,12 @@ Với chính bài đó, chạy Transkun trên Mac, chỉ dùng CPU:
 - Bài thử có sẵn đáp án, do Mac đàn: đúng 63/63 nốt tay phải và 120/120 nốt tay trái, thừa 13 nốt. Đoạn 52 giây mất khoảng 20 giây.
 - Bài thật dài 100 giây: 348 nốt. Khoảng 99% rơi đúng vào lưới nốt móc đơn hoặc móc kép. Dựng được PDF hai tay, 33 ô nhịp, ô nào cũng đủ phách.
 - Tay trái cho thấy ba ô nhịp lạ của SheetSage2 là chỗ người đàn chậm lại hoặc ngân lâu.
-- Ba ô đó, và ranh giới của đoạn `8va`, vẫn do người chỉnh. App phải tự làm được.
+
+Với chính bài đó, chạy `packages/score`, không chỉnh tay chỗ nào:
+
+- Cả 345 nốt Transkun nghe được, sau khi bỏ các nốt chỉ chạm nhẹ, đều có trên sheet. Khi phát lại, một nửa số nốt lệch dưới 8 ms, 95% lệch dưới 38 ms. Mốc giây của phách được dựng lại từ các file thử cũ, chưa phải lấy thẳng từ SheetSage2.
+- Hai trong ba ô nhịp lạ và ranh giới các đoạn `8va` ra đúng như bản chỉnh tay.
+- Ô nhịp lạ thứ ba thì chưa. SheetSage2 đặt vạch nhịp muộn một phách từ đó, nên ba ô cuối lệch một phách. Nốt vẫn đúng, và lệnh `shiftBarlines` ở bước 6 sửa được.
 
 Bằng cách đọc nguồn gốc:
 
@@ -318,6 +347,7 @@ Bằng cách đọc nguồn gốc:
 
 - **SheetSage2 nghe đúng đến đâu.** Mới có một bài và chưa so với bản gốc. Chưa thử bài nào chắc chắn có giọng hát tiếng Việt.
 - **Chép hai tay với nhiều kiểu bài.** Mới có một bài, và tay trái của nó rải rất đều. Bài có nhịp tự do, hoặc hai tay đan vào nhau, sẽ khó hơn.
+- **Cách nhận ra nốt láy.** Các ngưỡng dựa trên ba nốt láy của một người đàn.
 - **5 phút GPU mỗi ngày được mấy bài.** Với SheetSage2, bản demo ở trên xin tối đa khoảng 2 phút cho bài 4 phút, tức là ít nhất 2 bài mỗi ngày. Số đó gồm cả lúc vẽ PDF và tạo tiếng piano mà app không cần. Với Transkun, một demo khác ghi 10–15 giây cho bài 5 phút.
 - Worker gửi WAV tới một Space để riêng tư bằng token, và Space tự thức dậy sau khi ngủ.
 - `transcriber` chạy được trên máy ở nhà, và tốc độ khi máy không có GPU NVIDIA, gồm cả Mac.
@@ -345,7 +375,7 @@ Bằng cách đọc nguồn gốc:
 
 1. ~~Nghe thử bằng demo có sẵn~~: đã xong với một bài piano độc tấu.
 2. **Thử hai đường nối dễ hỏng nhất**: NAS lấy tiếng một link YouTube, và Worker gửi WAV tới một Space rồi nhận kết quả. Bước này cần tài khoản Hugging Face và NAS. Trong lúc chờ thì làm bước 3 và 4.
-3. **`packages/score`** với test: `Transcription` mẫu vào, ABC của hai format ra. Dữ liệu trong test là đoạn nhạc tự tạo, vì repo có thể public. Bài đã thử chỉ dùng để xem trên máy.
-4. **Web với dữ liệu mẫu**: xem sheet, đổi format, tải PDF.
+3. ~~`packages/score` với test~~: đã xong. `applyEdit` làm ở bước 6. Dữ liệu trong test là đoạn nhạc tự tạo hoặc nhạc đã hết bản quyền, vì repo có thể public. Bài đã thử chỉ dùng để xem trên máy.
+4. **Web với dữ liệu mẫu**, theo phần Giao diện ở trên: xem sheet, đổi format, nghe lại sheet, tải PDF. Nút đổi sang bản thu gốc cần file nhạc, nên nối vào ở bước 5.
 5. **Nối thật**: file trước, rồi link YouTube. Đưa lên mạng ngay từ bước này.
 6. **Sửa** nốt, hợp âm, vạch nhịp, có undo.

@@ -4,9 +4,9 @@ Web app làm sheet piano từ link YouTube, file nhạc hoặc video. Kết qu�
 
 ## Đang ở đâu
 
-Chưa có code. Các bước nằm ở cuối tài liệu thiết kế.
+Bước 3 (`packages/score`) đã xong. Các bước nằm ở cuối tài liệu thiết kế.
 
-- **Làm trước**: bước 3 (`packages/score`) và bước 4 (web với dữ liệu mẫu). Hai bước này không cần tài khoản hay NAS.
+- **Làm tiếp**: bước 4 (web với dữ liệu mẫu, có nút nghe lại sheet). Bước này không cần tài khoản hay NAS. Phong cách nằm ở phần Giao diện của tài liệu thiết kế.
 - **Cần người dùng cho bước 2**: tài khoản Hugging Face đã xác nhận email và trên 30 ngày, và một lần thử lấy tiếng YouTube trên NAS. Họ tự đăng nhập và tự thao tác trên NAS, Claude chỉ đưa từng bước.
 
 ## Đã chốt, không đổi nếu người dùng chưa đồng ý
@@ -33,6 +33,7 @@ Chưa có code. Các bước nằm ở cuối tài liệu thiết kế.
 
 ## Quy trình
 
+- Chạy `yarn typecheck` và `yarn test` ở thư mục gốc.
 - Mỗi bước có test cho phần logic, được chạy thử thật, rồi mới commit.
 - Claude không bao giờ push. Người dùng tự push. Commit trên máy thì hỏi trước.
 - Hỏi trước khi tải model hoặc gói lớn, nói rõ nguồn và dung lượng.
@@ -43,15 +44,16 @@ Các script thử nghiệm, chỉ có trên máy này, git bỏ qua. Dùng để
 
 | Chỗ | Có gì |
 | --- | --- |
-| `samples/` | hai ảnh mẫu của format 1 và format 2 mà người dùng muốn |
+| `samples/` | hai ảnh mẫu của format 1 và format 2, và `web-style.png` là phong cách web mà người dùng muốn |
+| `score/` | chạy `packages/score` với bài thử: `node prototype/score/view.mjs` ở thư mục gốc, ra PDF của cả hai format và số nốt khớp với bản thu |
 | `real/in.abc` | kết quả SheetSage2 của bài thử (piano độc tấu, 90 giây) |
 | `real/build.mjs` | ABC thành `Score`, vẽ sheet, tạo PDF |
 | `tk/` | Transkun: `align.py`, `grid.py`, `hands.py`, `write.py` chạy theo thứ tự đó, từ trong thư mục `tk/` |
 | `tk/song/` | kết quả của bài thử, có cả PDF hai tay |
-| `tk/test/` | đoạn nhạc tự tạo có đáp án đúng, dùng được cho test |
+| `tk/test/` | bản đàn máy có đáp án đúng. Giai điệu lấy từ bài thử, nên không chép vào test của repo |
 | `diagram/` | `make.py` rồi `en.py` tạo hai trang HTML của sơ đồ trong `docs/`, in ra PDF bằng Chrome |
 
-Ba ô nhịp lạ và chỗ bắt đầu, kết thúc `8va` của bài thử được chỉnh bằng tay, chưa phải thuật toán.
+Trong `tk/`, ba ô nhịp lạ và chỗ bắt đầu, kết thúc `8va` được chỉnh bằng tay. `packages/score` tự làm được, trừ ô nhịp lạ thứ ba.
 
 Lỗi đã gặp, đừng để lặp lại:
 
