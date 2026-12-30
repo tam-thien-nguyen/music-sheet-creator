@@ -1,0 +1,12 @@
+# On top of compose.yaml, for this computer only: the Worker that runs here can ask without a tunnel.
+services:
+  gate:
+    # Answers may go back to this computer. Starting a connection to anything at home stays impossible.
+    command:
+      - sh
+      - -c
+      - iptables-legacy -A OUTPUT -m conntrack --ctstate ESTABLISHED -j ACCEPT && exec sh /app/gate.sh
+    ports: ["127.0.0.1:8788:8788"]
+  youtube:
+    environment:
+      LISTEN: 0.0.0.0

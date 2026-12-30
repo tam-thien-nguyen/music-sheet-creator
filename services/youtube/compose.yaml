@@ -28,7 +28,10 @@ services:
     image: sheet-youtube
     pull_policy: never
     restart: "no"
+    init: true
     environment:
+      # The Worker shows this key. Everybody else is turned away.
+      YOUTUBE_KEY: ${YOUTUBE_KEY:?Write a key into .env}
       # Addresses at home that this container must not reach: the NAS, the router and one more device.
       HOME_ADDRESSES: ${HOME_ADDRESSES:?Write the addresses into .env}
     # Locks. Nothing of the NAS is mounted.

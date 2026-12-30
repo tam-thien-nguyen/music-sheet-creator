@@ -8,7 +8,7 @@ RUN apk add --no-cache python3 nodejs \
 # For the gate, see gate.sh.
 RUN apk add --no-cache iptables iptables-legacy
 WORKDIR /app
-COPY gate.sh network.py trial.py ./
+COPY gate.sh checks.py youtube.py serve.py trial.py ./
 USER 10001:10001
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-CMD ["python3", "trial.py"]
+CMD ["python3", "serve.py"]

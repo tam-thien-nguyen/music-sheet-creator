@@ -2,10 +2,10 @@ import socket
 import tempfile
 import unittest
 
-from network import gateway, is_reachable, reachable
+from checks import gateway, is_reachable, reachable
 
 
-class Network(unittest.TestCase):
+class Checks(unittest.TestCase):
     def test_a_program_that_answers_is_reachable(self):
         with socket.create_server(("127.0.0.1", 0)) as server:
             port = server.getsockname()[1]
