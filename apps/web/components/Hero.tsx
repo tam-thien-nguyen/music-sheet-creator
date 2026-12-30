@@ -3,7 +3,7 @@ import { useText } from "@/lib/language";
 import { LanguageSelect } from "./LanguageSelect";
 import { StaffLines } from "./StaffLines";
 
-/** `children` is the form for a new song. */
+/** `children` is the form for a new song, or the password that comes before it. */
 export function Hero({ children, onSamples }: { children: ReactNode; onSamples: () => void }) {
   const text = useText().hero;
   return (
@@ -21,7 +21,8 @@ export function Hero({ children, onSamples }: { children: ReactNode; onSamples: 
           {text.title}
         </h1>
         <p className="mt-5 max-w-110 text-lg leading-7 text-muted">{text.subtitle}</p>
-        {children}
+        {/* As high as the form, so that nothing jumps when it comes. */}
+        <div className="mt-8 min-h-20 max-w-136 max-sm:min-h-45">{children}</div>
         <p className="mt-8 max-w-136 border-t border-line pt-4 text-sm leading-6 text-muted">
           {text.note}{" "}
           <a

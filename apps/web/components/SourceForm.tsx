@@ -6,15 +6,16 @@ import { Spinner } from "./Spinner";
 type SourceFormProps = {
   isBusy: boolean;
   problem: SourceProblem | undefined;
+  /** The password field was here a moment ago, so the cursor stays. */
+  autoFocus: boolean;
   /** A link or a file. */
   onSource: (source: string | File) => void;
 };
 
-export function SourceForm({ isBusy, problem, onSource }: SourceFormProps) {
+export function SourceForm({ isBusy, problem, autoFocus, onSource }: SourceFormProps) {
   const text = useText().source;
   return (
     <form
-      className="mt-8 max-w-136"
       onSubmit={(event) => {
         event.preventDefault();
         onSource(String(new FormData(event.currentTarget).get("link")));
@@ -24,6 +25,7 @@ export function SourceForm({ isBusy, problem, onSource }: SourceFormProps) {
         <input
           name="link"
           required
+          autoFocus={autoFocus}
           readOnly={isBusy}
           inputMode="url"
           autoComplete="off"

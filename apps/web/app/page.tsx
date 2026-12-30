@@ -8,6 +8,7 @@ import { EditPanel } from "@/components/EditPanel";
 import { Footer } from "@/components/Footer";
 import { Heading } from "@/components/Heading";
 import { Hero } from "@/components/Hero";
+import { PasswordForm } from "@/components/PasswordForm";
 import { PlayerBar } from "@/components/PlayerBar";
 import { SheetView } from "@/components/SheetView";
 import { SourceForm } from "@/components/SourceForm";
@@ -17,6 +18,7 @@ import { describe, editsAt, follow, type Place } from "@/lib/corrections";
 import { begin, record, redo, undo, type History } from "@/lib/history";
 import { useLanguage, useText } from "@/lib/language";
 import { useListening, type Listening } from "@/lib/listening";
+import { useMembership } from "@/lib/membership";
 import { usePlayer, type Track } from "@/lib/player";
 import { useRecording, type Recording } from "@/lib/recording";
 import { samples, type SampleId } from "@/lib/sample";
@@ -29,6 +31,7 @@ type Histories = Record<SampleId, History<Score>> & { recording?: History<Score>
 export default function Page() {
   const language = useLanguage();
   const text = useText();
+  const membership = useMembership();
   const { recording, isBusy, problem, bring } = useRecording();
   /** What stands below the form. Nothing at first, and never both, because the samples say nothing about the own song. */
   const [view, setView] = useState<"recording" | "samples">();
@@ -63,7 +66,21 @@ export default function Page() {
   return (
     <div className="mx-3 flex min-h-dvh flex-col border-x border-line sm:mx-6 lg:mx-auto lg:max-w-280">
       <Hero onSamples={() => show("samples")}>
-        <SourceForm isBusy={isBusy} problem={problem} onSource={(source) => void bringSong(source)} />
+        {membership.isMember && (
+          <SourceForm
+            isBusy={isBusy}
+            problem={problem}
+            autoFocus={membership.hasJustEntered}
+            onSource={(source) => void bringSong(source)}
+          />
+        )}
+        {membership.isMember === false && (
+          <PasswordForm
+            isBusy={membership.isBusy}
+            problem={membership.problem}
+            onPassword={(password) => void membership.logIn(password)}
+          />
+        )}
       </Hero>
       {shown && (
         <main id="sheet" className="border-t border-line pt-14 pb-4 sm:pt-20">

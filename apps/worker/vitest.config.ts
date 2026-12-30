@@ -7,6 +7,7 @@ export default defineConfig({
       wrangler: { configPath: "./wrangler.jsonc" },
       miniflare: {
         bindings: {
+          APP_PASSWORD: "a password for tests",
           YOUTUBE_URL: "https://youtube.test",
           YOUTUBE_KEY: "test-key",
           TRANSCRIBER_URL: "https://transcriber.test",

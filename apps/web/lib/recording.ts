@@ -1,5 +1,6 @@
 import { TITLE_HEADER, type ApiError } from "@music-sheet-creator/worker/protocol";
 import { useState } from "react";
+import { ask } from "./membership";
 import { titleOf, videoIdOf } from "./source";
 
 /** A song that somebody brought. Its sound stays in the browser, under an address that ends with the page. */
@@ -18,7 +19,8 @@ export type SourceProblem = Extract<ApiError["error"], "download" | "too-long" |
 const LONGEST = 15 * 60;
 
 class SourceError extends Error {
-  constructor(readonly problem: SourceProblem) {
+  /** No problem is told when the page asks for the password instead. */
+  constructor(readonly problem?: SourceProblem) {
     super(problem);
   }
 }
@@ -50,7 +52,8 @@ export function useRecording() {
 async function fromYoutube(link: string): Promise<Recording> {
   const videoId = videoIdOf(link);
   if (!videoId) throw new SourceError("link");
-  const response = await fetch(`/api/youtube/${videoId}`);
+  const response = await ask(`/api/youtube/${videoId}`);
+  if (response.status === 401) throw new SourceError();
   if (!response.ok) {
     const { error }: Partial<ApiError> = await response.json().catch(() => ({}));
     throw new SourceError(error === "download" || error === "too-long" || error === "blocked" ? error : "youtube-off");

@@ -1,13 +1,14 @@
 import { fromTranscription, type Score, type Transcription } from "@music-sheet-creator/score";
 import type { ApiError, Job } from "@music-sheet-creator/worker/protocol";
 import { useRef, useState } from "react";
+import { ask } from "./membership";
 import type { Recording } from "./recording";
 
 /** How far the AI is with a recording. It cannot tell how much is left, so only the start is known. */
 export type Listening = { step: "busy"; since: number } | { step: "failed"; problem: ListeningProblem };
 
 /** What can go wrong. The sentences are in `messages`. */
-export type ListeningProblem = "no-audio" | "no-beat" | Extract<ApiError["error"], "engine" | "no-transcriber">;
+export type ListeningProblem = "no-audio" | "no-beat" | Extract<ApiError["error"], "login" | "engine" | "no-transcriber">;
 
 const PAUSE_MS = 2000;
 /** A phone loses its network for a moment and finds it again. */
@@ -74,16 +75,18 @@ async function extractAudio(sound: Blob): Promise<Blob> {
 
 /** Sends the sound and asks until there is an answer. */
 export async function transcribe(wav: Blob, signal: AbortSignal): Promise<Transcription> {
-  const sent = await fetch("/api/jobs", { method: "POST", body: wav, signal }).catch(() => undefined);
+  const sent = await ask("/api/jobs", { method: "POST", body: wav, signal }).catch(() => undefined);
+  if (sent?.status === 401) throw new ListeningError("login");
   if (!sent?.ok) throw new ListeningError("no-transcriber");
   const { id }: Job = await sent.json();
 
   for (let misses = 0; misses < MISSES; ) {
     await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
     signal.throwIfAborted();
-    const answer = await fetch(`/api/jobs/${id}`, { signal }).catch(() => undefined);
+    const answer = await ask(`/api/jobs/${id}`, { signal }).catch(() => undefined);
     if (answer?.status === 200) return answer.json();
     if (answer?.status === 422) throw new ListeningError("engine");
+    if (answer?.status === 401) throw new ListeningError("login");
     misses = answer?.status === 202 ? 0 : misses + 1;
   }
   throw new ListeningError("no-transcriber");

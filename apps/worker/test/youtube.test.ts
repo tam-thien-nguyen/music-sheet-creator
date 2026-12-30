@@ -1,14 +1,7 @@
-import { env } from "cloudflare:workers";
 import { afterEach, expect, test, vi } from "vitest";
-import worker from "../src/index";
+import { answerWith, ask } from "./client";
 
 const VIDEO = "aqz-KE-bpKQ";
-
-const ask = (path: string, method = "GET") =>
-  worker.fetch(new Request<unknown, IncomingRequestCfProperties>(`https://sheet.test${path}`, { method }), env);
-
-const answerWith = (answer: () => Response | Promise<Response>) =>
-  vi.spyOn(globalThis, "fetch").mockImplementation(async () => answer());
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -53,6 +46,6 @@ test.each([
 ])("%s is not found and never leaves the Worker", async (_, path) => {
   const youtube = answerWith(() => new Response("sound"));
   expect((await ask(path)).status).toBe(404);
-  expect((await ask(`/api/youtube/${VIDEO}`, "POST")).status).toBe(404);
+  expect((await ask(`/api/youtube/${VIDEO}`, { method: "POST" })).status).toBe(404);
   expect(youtube).not.toHaveBeenCalled();
 });

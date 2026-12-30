@@ -8,6 +8,16 @@ export const vi = {
     open: "Xem bài mẫu",
     note: "Sheet được viết là bản nháp. Bạn nghe so với bản gốc và có thể chỉnh sửa ngay trên trang. Nhạc của bạn không được lưu lại.",
   },
+  password: {
+    label: "Mật khẩu",
+    enter: "Đăng nhập",
+    why: "Cần mật khẩu để viết sheet từ nhạc của bạn. Bài mẫu thì ai cũng xem được.",
+    problems: {
+      "wrong-password": "Mật khẩu chưa đúng.",
+      "too-many": "Bạn đã thử quá nhiều lần. Chờ một phút rồi thử lại nhé.",
+      "not-ready": "Trang chưa sẵn sàng. Bạn thử lại sau nhé.",
+    },
+  },
   source: {
     link: "Dán link YouTube",
     get: "Lấy nhạc",
@@ -33,6 +43,7 @@ export const vi = {
     problems: {
       "no-audio": "Trình duyệt này không tách được tiếng từ file. Bạn thử file mp3 hoặc m4a, hoặc mở trang bằng Chrome.",
       "no-beat": "App không tìm thấy nhịp trong bản thu này, nên chưa viết được sheet.",
+      login: "Mật khẩu đã đổi. Bạn nhập mật khẩu mới ở đầu trang, rồi bấm thử lại.",
       engine: "App bị lỗi khi nghe bài này. Bạn thử lại nhé.",
       "no-transcriber": "Máy viết sheet đang tắt hoặc đang bận. Bạn thử lại sau nhé.",
     },

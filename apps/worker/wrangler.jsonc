@@ -3,10 +3,15 @@
   "name": "sheet-piano",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-17",
+  // The page has its own domain, set in the dashboard. Without these lines a deploy opens the other addresses again.
+  "workers_dev": false,
+  "preview_urls": false,
   "assets": {
     "directory": "../web/out",
     "not_found_handling": "404-page",
     "run_worker_first": ["/api/*"]
   },
-  "secrets": { "required": ["YOUTUBE_URL", "YOUTUBE_KEY", "TRANSCRIBER_URL", "TRANSCRIBER_KEY"] }
+  // Every Worker of an account needs its own number here. 1001 belongs to karaoke.
+  "ratelimits": [{ "name": "PASSWORD_LIMIT", "namespace_id": "1002", "simple": { "limit": 10, "period": 60 } }],
+  "secrets": { "required": ["APP_PASSWORD", "YOUTUBE_URL", "YOUTUBE_KEY", "TRANSCRIBER_URL", "TRANSCRIBER_KEY"] }
 }

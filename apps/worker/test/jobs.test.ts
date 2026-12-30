@@ -1,14 +1,7 @@
-import { env } from "cloudflare:workers";
 import { afterEach, expect, test, vi } from "vitest";
-import worker from "../src/index";
+import { answerWith, ask } from "./client";
 
 const JOB = "Zk3-w_7Qf0aB2cD4eF6gH8";
-
-const ask = (path: string, init?: RequestInit<IncomingRequestCfProperties>) =>
-  worker.fetch(new Request<unknown, IncomingRequestCfProperties>(`https://sheet.test${path}`, init), env);
-
-const answerWith = (answer: () => Response | Promise<Response>) =>
-  vi.spyOn(globalThis, "fetch").mockImplementation(async () => answer());
 
 afterEach(() => vi.restoreAllMocks());
 

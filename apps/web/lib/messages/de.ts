@@ -10,6 +10,16 @@ export const de: Messages = {
     open: "Beispiele ansehen",
     note: "Die Noten sind ein Entwurf. Vergleiche sie mit dem Original und korrigiere sie direkt auf der Seite. Deine Musik wird nicht gespeichert.",
   },
+  password: {
+    label: "Passwort",
+    enter: "Anmelden",
+    why: "Für Noten aus deiner eigenen Musik brauchst du das Passwort. Die Beispiele kann jeder ansehen.",
+    problems: {
+      "wrong-password": "Das Passwort stimmt nicht.",
+      "too-many": "Zu viele Versuche. Warte eine Minute und versuch es noch einmal.",
+      "not-ready": "Die Seite ist noch nicht bereit. Versuch es später noch einmal.",
+    },
+  },
   source: {
     link: "YouTube-Link einfügen",
     get: "Musik holen",
@@ -35,6 +45,7 @@ export const de: Messages = {
     problems: {
       "no-audio": "Dieser Browser kann den Ton der Datei nicht lesen. Versuche eine mp3- oder m4a-Datei, oder öffne die Seite in Chrome.",
       "no-beat": "Die App hat in dieser Aufnahme keinen Takt gefunden und konnte keine Noten schreiben.",
+      login: "Das Passwort wurde geändert. Gib oben auf der Seite das neue ein und versuch es noch einmal.",
       engine: "Die App ist an diesem Lied gescheitert. Bitte versuche es nochmal.",
       "no-transcriber": "Der Rechner, der die Noten schreibt, ist aus oder beschäftigt. Bitte versuche es später nochmal.",
     },

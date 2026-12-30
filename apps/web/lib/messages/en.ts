@@ -10,6 +10,16 @@ export const en: Messages = {
     open: "See the samples",
     note: "The sheet is a draft. Compare it with the original, and correct it right on the page. Your music is not kept.",
   },
+  password: {
+    label: "Password",
+    enter: "Log in",
+    why: "You need the password to write a sheet from your own music. The samples are open to everybody.",
+    problems: {
+      "wrong-password": "That is not the password.",
+      "too-many": "Too many tries. Wait a minute, then try again.",
+      "not-ready": "The page is not ready yet. Try again later.",
+    },
+  },
   source: {
     link: "Paste a YouTube link",
     get: "Get the music",
@@ -35,6 +45,7 @@ export const en: Messages = {
     problems: {
       "no-audio": "This browser cannot take the sound out of the file. Try an mp3 or m4a file, or open the page in Chrome.",
       "no-beat": "The app found no beat in this recording, so it could not write a sheet.",
+      login: "The password has changed. Enter the new one at the top of the page, then try again.",
       engine: "The app failed on this song. Please try again.",
       "no-transcriber": "The computer that writes the sheets is off or busy. Please try again later.",
     },

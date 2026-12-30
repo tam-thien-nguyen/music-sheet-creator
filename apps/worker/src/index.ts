@@ -1,8 +1,17 @@
-import { TITLE_HEADER, type ApiError } from "./protocol";
+import { isMember, logIn } from "./login";
+import { TITLE_HEADER, type ApiError, type Membership } from "./protocol";
 
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
+    if (request.method === "POST" && pathname === "/api/login") return logIn(request, env);
+    const mayEnter = await isMember(request, env);
+    if (request.method === "GET" && pathname === "/api/login") {
+      return Response.json({ isMember: mayEnter } satisfies Membership, { headers: { "cache-control": "no-store" } });
+    }
+    // Everything below asks a computer at home.
+    if (!mayEnter) return Response.json({ error: "login" } satisfies ApiError, { status: 401 });
+
     const [, videoId] = pathname.match(/^\/api\/youtube\/([\w-]{11})$/) ?? [];
     if (request.method === "GET" && videoId) return youtubeSound(videoId, env);
     if (request.method === "POST" && pathname === "/api/jobs") {

@@ -51,6 +51,8 @@ test.each<[string, Answer[], string]>([
   ["the song cannot be sent", ["offline"], "no-transcriber"],
   ["no AI is on", [{ status: 502 }], "no-transcriber"],
   ["the AI disappears", [sent, busy, { status: 502 }], "no-transcriber"],
+  ["the password is out of date", [{ status: 401 }], "login"],
+  ["the password changes on the way", [sent, busy, { status: 401 }], "login"],
   ["the AI cannot hear the song", [sent, busy, { status: 422 }], "engine"],
 ])("gives up when %s", async (_, answers, problem) => {
   api(...answers);
