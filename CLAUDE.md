@@ -6,7 +6,8 @@ Web app làm sheet piano từ link YouTube, file nhạc hoặc video. Kết qu�
 
 Bước 3 (`packages/score`), bước 4 (`apps/web` với bài mẫu), bước 6 (sửa sheet) và nửa NAS của bước 2 (`services/youtube`) đã xong. Các bước nằm ở cuối tài liệu thiết kế.
 
-- **Làm tiếp**: nửa Hugging Face của bước 2, chờ đến khoảng 29/1/2027, rồi bước 5. Phần YouTube của bước 5 không cần Hugging Face, làm trước được.
+- **Bước 5 đang làm**: link YouTube, file nhạc và AI đã chạy trên máy. Còn đưa lên mạng (đăng nhập, `cloudflared`). Worker chưa có đăng nhập, nên chưa được deploy.
+- **Nửa Hugging Face của bước 2** chờ đến khoảng 29/1/2027.
 - **Cần người dùng cho bước 2**: tài khoản Hugging Face đã xác nhận email và trên 30 ngày (tạo khoảng 29/12/2026). Họ tự đăng nhập và tự thao tác trên NAS, Claude chỉ đưa từng bước.
 
 ## Đã chốt, không đổi nếu người dùng chưa đồng ý
@@ -14,7 +15,7 @@ Bước 3 (`packages/score`), bước 4 (`apps/web` với bài mẫu), bước 6
 - Không tốn thêm tiền, không nhập thẻ.
 - Không phụ thuộc vào Mac. Mac chỉ là một máy dự phòng.
 - Không lưu nhạc hay sheet trên server.
-- Giữ cả hai AI: SheetSage2 cho mọi bài, thêm Transkun khi bản thu chỉ có piano.
+- Giữ cả hai AI: SheetSage2 cho mọi bài, thêm Transkun khi không có ai hát.
 - Không lập nhiều tài khoản Hugging Face để cộng lượt.
 - Trên NAS, từ ngoài chỉ vào được đúng một container, và container đó không vào được file, dịch vụ hay máy nào khác. Các lớp chặn và phép thử nằm ở phần Bảo mật của tài liệu thiết kế.
 
@@ -38,7 +39,10 @@ Bước 3 (`packages/score`), bước 4 (`apps/web` với bài mẫu), bước 6
 ## Quy trình
 
 - Chỉ dùng `yarn`, không dùng `npm` hay `npx`.
-- `yarn dev` mở trang ở `http://localhost:3000`. Trước khi commit chạy `yarn typecheck`, `yarn lint`, `yarn test` và `yarn build` ở thư mục gốc.
+- `yarn dev` mở trang ở `http://localhost:3000`, kèm Worker ở cổng 8787. Link YouTube cần thêm `yarn youtube`, và AI cần thêm `yarn transcriber`, mỗi lệnh ở một terminal khác, với Docker Desktop đang mở.
+- Mọi khoá trên máy nằm trong file `.env` ở thư mục gốc, làm theo `.env.example`.
+- Test của `services/youtube`: `python3 -m unittest` trong thư mục đó.
+- Trước khi commit chạy `yarn typecheck`, `yarn lint`, `yarn test` và `yarn build` ở thư mục gốc.
 - Mỗi bước có test cho phần logic, được chạy thử thật, rồi mới commit.
 - Claude không bao giờ push. Người dùng tự push. Commit trên máy thì hỏi trước.
 - Hỏi trước khi tải model hoặc gói lớn, nói rõ nguồn và dung lượng.

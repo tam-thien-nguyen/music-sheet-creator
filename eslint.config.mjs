@@ -6,5 +6,5 @@ export default defineConfig([
   ...nextVitals,
   ...nextTs,
   { settings: { next: { rootDir: "apps/web" } } },
-  globalIgnores(["**/.next/", "**/out/", "**/next-env.d.ts"]),
+  globalIgnores(["**/.next/", "**/out/", "**/next-env.d.ts", "**/worker-configuration.d.ts", "**/.wrangler/"]),
 ]);

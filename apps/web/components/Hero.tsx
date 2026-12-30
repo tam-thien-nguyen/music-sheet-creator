@@ -1,9 +1,10 @@
+import type { ReactNode } from "react";
 import { useText } from "@/lib/language";
-import { ButtonLink } from "./Button";
 import { LanguageSelect } from "./LanguageSelect";
 import { StaffLines } from "./StaffLines";
 
-export function Hero() {
+/** `children` is the form for a new song. */
+export function Hero({ children, onSamples }: { children: ReactNode; onSamples: () => void }) {
   const text = useText().hero;
   return (
     <header className="relative overflow-hidden px-5 pt-6 pb-14 sm:px-10 sm:pb-20">
@@ -20,10 +21,17 @@ export function Hero() {
           {text.title}
         </h1>
         <p className="mt-5 max-w-110 text-lg leading-7 text-muted">{text.subtitle}</p>
-        <ButtonLink primary href="#sheet" className="mt-8">
-          {text.open} <span aria-hidden>›</span>
-        </ButtonLink>
-        <p className="mt-6 text-sm text-balance text-muted">{text.note}</p>
+        {children}
+        <p className="mt-8 max-w-136 border-t border-line pt-4 text-sm leading-6 text-muted">
+          {text.note}{" "}
+          <a
+            href="#sheet"
+            onClick={onSamples}
+            className="font-medium text-ink underline decoration-line underline-offset-4 hover:decoration-ink"
+          >
+            {text.open}
+          </a>
+        </p>
       </div>
     </header>
   );

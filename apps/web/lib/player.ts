@@ -1,7 +1,8 @@
 import type { PlayedNote } from "@music-sheet-creator/score";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-export type Track = { notes: PlayedNote[]; length: number };
+/** Notes sound on the piano. A recording is the address of a sound file. */
+export type Track = { length: number } & ({ notes: PlayedNote[] } | { recording: string });
 
 /** `position` is a second of the recording. */
 type PlayerState = { status: "stopped" | "loading" | "playing" | "failed"; position: number };
@@ -27,11 +28,10 @@ export function soundFor(pitch: number): { file: string; rate: number } {
 export function createPlayer() {
   let state: PlayerState = { status: "stopped", position: 0 };
   let track: Track = { notes: [], length: 0 };
-  let audio: { context: AudioContext; output: AudioNode } | undefined;
+  let element: HTMLAudioElement | undefined;
   let silence = () => {};
   /** Counts the starts. A slow download must not start the sound after somebody has clicked elsewhere. */
   let latest = 0;
-  const sounds = new Map<string, Promise<AudioBuffer>>();
   const listeners = new Set<() => void>();
 
   const update = (next: PlayerState) => {
@@ -46,14 +46,20 @@ export function createPlayer() {
   };
 
   const play = async (position = state.position < track.length ? state.position : 0) => {
-    // Browsers only allow sound that starts in a click, so this comes before any waiting.
-    audio ??= openAudio();
-    const { context, output } = audio;
-    void context.resume();
     const mine = ++latest;
     silence();
     update({ status: "loading", position });
+    // Browsers only allow sound that starts in a click, so both ways begin before any waiting.
     try {
+      if ("recording" in track) {
+        const recording = (element ??= new Audio());
+        silence = () => recording.pause();
+        recording.currentTime = position;
+        await recording.play();
+        if (mine === latest) silence = follow(recording, update);
+        return;
+      }
+      const { context, output } = openAudio();
       const files = [...new Set(track.notes.map((note) => soundFor(note.pitch).file))];
       const loaded = await Promise.all(files.map(async (file) => [file, await load(context, file)] as const));
       if (mine !== latest) return;
@@ -63,21 +69,9 @@ export function createPlayer() {
     }
   };
 
-  const load = (context: AudioContext, file: string) => {
-    const known = sounds.get(file);
-    if (known) return known;
-    const sound = fetchSound(context, file);
-    sounds.set(file, sound);
-    // The next click tries again.
-    sound.catch(() => sounds.delete(file));
-    return sound;
-  };
-
   /** One note alone, to hear what was clicked. */
   const strike = async (pitch: number) => {
-    audio ??= openAudio();
-    const { context, output } = audio;
-    void context.resume();
+    const { context, output } = openAudio();
     const { file, rate } = soundFor(pitch);
     try {
       const buffer = await load(context, file);
@@ -108,6 +102,10 @@ export function createPlayer() {
     /** Goes on from the same second when it is playing. */
     setTrack: (next: Track) => {
       track = next;
+      if ("recording" in next) {
+        element ??= new Audio();
+        element.src = next.recording;
+      }
       if (isOn()) void play();
     },
   };
@@ -121,7 +119,17 @@ export function usePlayer(track: Track) {
   return { ...player, ...state };
 }
 
+/** One output for the whole page, because browsers allow only a few. */
+let audio: { context: AudioContext; output: AudioNode } | undefined;
+const sounds = new Map<string, Promise<AudioBuffer>>();
+
 function openAudio() {
+  audio ??= createAudio();
+  void audio.context.resume();
+  return audio;
+}
+
+function createAudio() {
   const context = new AudioContext();
   // Full chords add up to more than the loudest sound a computer can play. The browser makes up for the lost volume, so
   // the last step takes a little away again.
@@ -130,17 +138,43 @@ function openAudio() {
   return { context, output };
 }
 
+function load(context: AudioContext, file: string): Promise<AudioBuffer> {
+  const known = sounds.get(file);
+  if (known) return known;
+  const sound = fetchSound(context, file);
+  sounds.set(file, sound);
+  // The next click tries again.
+  sound.catch(() => sounds.delete(file));
+  return sound;
+}
+
 async function fetchSound(context: AudioContext, file: string): Promise<AudioBuffer> {
   const response = await fetch(`/assets/${file}`);
   if (!response.ok) throw new Error(`${file}: ${response.status}`);
   return context.decodeAudioData(await response.arrayBuffer());
 }
 
-/** Plays from `from` until the end, and returns what silences it. */
+/** Tells where a recording is that already plays, and returns what silences it. */
+function follow(element: HTMLAudioElement, update: (state: PlayerState) => void): () => void {
+  const tick = () => {
+    if (!element.paused) return update({ status: "playing", position: element.currentTime });
+    // It has come to its end, or something else stopped it, such as a phone call.
+    clearInterval(timer);
+    update({ status: "stopped", position: element.ended ? 0 : element.currentTime });
+  };
+  const timer = setInterval(tick, TICK_MS);
+  tick();
+  return () => {
+    clearInterval(timer);
+    element.pause();
+  };
+}
+
+/** Plays notes from `from` until the end, and returns what silences them. */
 function start(
   context: AudioContext,
   output: AudioNode,
-  { notes, length }: Track,
+  { notes, length }: { notes: PlayedNote[]; length: number },
   sounds: Map<string, AudioBuffer>,
   from: number,
   update: (state: PlayerState) => void,

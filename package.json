@@ -7,7 +7,9 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "yarn workspace @music-sheet-creator/web dev",
+    "dev": "yarn workspaces foreach -Api --include '@music-sheet-creator/{web,worker}' run dev",
+    "youtube": "docker compose --env-file .env -f services/youtube/compose.yaml -f services/youtube/compose.local.yaml up --build",
+    "transcriber": "docker compose --env-file .env -f services/transcriber/compose.yaml up --build",
     "build": "yarn workspace @music-sheet-creator/web build",
     "lint": "eslint",
     "typecheck": "yarn workspaces foreach -Ap run typecheck",

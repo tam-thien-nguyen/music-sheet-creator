@@ -28,8 +28,8 @@ export const SHEET_FONT = "NotoSerif";
 /** Draws the sheet into `host`. The screen and the PDF both come from here. */
 export function drawSheet(host: HTMLElement, abc: string, layout: Layout): DrawnNote[] {
   const { width, barsPerLine, lineGap, onePictureForEachLine } = layout;
-  // These have no other way in. Behind the music they leave the positions of the notes in the text as they are.
-  const directives = `%%barnumbers 0\n%%staffsep ${lineGap}\n`;
+  // This has no other way in. Behind the music it leaves the positions of the notes in the text as they are.
+  const directives = `%%staffsep ${lineGap}\n`;
   const draw = (breaks: AbcVisualParams) =>
     renderAbc(host, abc + directives, {
       ...breaks,
@@ -44,12 +44,7 @@ export function drawSheet(host: HTMLElement, abc: string, layout: Layout): Drawn
       format: {
         gchordfont: `${SHEET_FONT} 12`,
         tempofont: `${SHEET_FONT} 11`,
-        measurefont: `${SHEET_FONT} 8`,
         annotationfont: `${SHEET_FONT} 10`,
-      },
-      afterParsing: (tune) => {
-        keepFirstBarNumbers(tune);
-        return tune;
       },
     })[0];
 
@@ -102,17 +97,6 @@ export function breakLines(widths: number[], most: number, barsPerLine: number):
 /** abcjs turns the `b` and `#` of a chord into signs that the font does not have. A PDF leaves them out. */
 export function plainSigns(text: string): string {
   return text.replaceAll("♭", "b").replaceAll("♯", "#");
-}
-
-/** abcjs numbers every bar, and counts a pickup bar as the first. */
-function keepFirstBarNumbers(tune: TuneObject) {
-  const pickup = tune.getPickupLength() > 0 ? 1 : 0;
-  for (const { staff } of tune.lines) {
-    for (const part of staff ?? []) {
-      if ("barNumber" in part) part.barNumber = Number(part.barNumber) - pickup;
-      for (const item of part.voices?.flat() ?? []) if (item.el_type === "bar") delete item.barNumber;
-    }
-  }
 }
 
 /** abcjs misses the right edge by up to a few percent, and then the ends of the lines do not match. */

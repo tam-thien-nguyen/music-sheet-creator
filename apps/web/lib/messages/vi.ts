@@ -2,19 +2,49 @@ export const vi = {
   language: "Ngôn ngữ",
   hero: {
     version: "Bản thử",
-    content: "Bài mẫu",
+    content: "App viết sheet từ nhạc của bạn",
     title: "Từ bài nhạc ra sheet piano",
     subtitle: "Xem sheet, nghe lại từng nốt, rồi tải PDF để tập.",
     open: "Xem bài mẫu",
-    note: "Bản này chạy với bài mẫu. Link YouTube và file nhạc sẽ có ở bước sau.",
+    note: "Sheet được viết là bản nháp. Bạn nghe so với bản gốc và có thể chỉnh sửa ngay trên trang. Nhạc của bạn không được lưu lại.",
+  },
+  source: {
+    link: "Dán link YouTube",
+    get: "Lấy nhạc",
+    getting: "Đang lấy…",
+    file: "Chọn file nhạc hoặc video.",
+    rights: "Chỉ dùng nhạc của bạn hoặc nhạc được phép tải.",
+    problems: {
+      link: "Đây không phải link của một video YouTube.",
+      download: "Không lấy được tiếng của video này. Video có thể đã xoá, riêng tư hoặc giới hạn tuổi.",
+      "too-long": "Bài này dài quá. Mỗi bài dài tối đa 15 phút.",
+      blocked: "YouTube đang tạm chặn vì bị hỏi quá nhiều lần. Bạn chờ một lát rồi thử lại, hoặc chọn file nhạc nhé.",
+      "youtube-off": "Máy lấy nhạc từ YouTube đang tắt. Bạn chọn file nhạc nhé.",
+      "no-audio": "Không đọc được tiếng trong file này. Bạn thử file mp3, m4a hoặc mp4 nhé.",
+    },
+  },
+  recording: {
+    back: "Về nhạc của bạn",
+    sources: { label: "Nghe từ", tabs: { sheet: "Sheet", original: "Bản gốc" } },
+    play: "Nghe bản gốc",
+    busy: "App đang nghe và viết sheet…",
+    wait: "Mất khoảng 2 đến 3 phút, bài dài hơn 5 phút thì lâu hơn. Bạn nghe bản gốc trong lúc chờ nhé.",
+    again: "Thử lại",
+    problems: {
+      "no-audio": "Trình duyệt này không tách được tiếng từ file. Bạn thử file mp3 hoặc m4a, hoặc mở trang bằng Chrome.",
+      "no-beat": "App không tìm thấy nhịp trong bản thu này, nên chưa viết được sheet.",
+      engine: "App bị lỗi khi nghe bài này. Bạn thử lại nhé.",
+      "no-transcriber": "Máy viết sheet đang tắt hoặc đang bận. Bạn thử lại sau nhé.",
+    },
   },
   sheet: {
-    heading: { first: "Xem và nghe sheet.", second: "Chỗ nào sai thì nghe ra ngay." },
+    heading: { first: "Xem và nghe sheet.", second: "Chỗ nào chưa ưng cái bụng thì mình chỉnh sửa trực tiếp trên sheet nhạc." },
     hint: "Bấm vào một nốt để nghe từ đó.",
     label: (title: string) => `Sheet của bài ${title}`,
   },
   samples: {
-    label: "Bài mẫu",
+    heading: { first: "Bài mẫu.", second: "Nghe thử và sửa thử trước khi đưa nhạc của bạn vào." },
+    label: "Bài nhạc",
     tabs: { song: "Bài hát", solo: "Piano độc tấu" },
     names: {
       song: { title: "Bài ca tạm biệt", composer: "Dân ca Scotland" },
@@ -69,6 +99,7 @@ export const vi = {
   },
   errors: {
     sound: "Không tải được tiếng piano. Kiểm tra mạng rồi bấm lại.",
+    recording: "Trình duyệt không phát được file này. Bạn thử lại nhé.",
     pdf: "Không tạo được PDF. Bạn thử lại nhé.",
   },
   /** Reads: piano sound, name of the piano, by, its maker, license, name of the license. */
