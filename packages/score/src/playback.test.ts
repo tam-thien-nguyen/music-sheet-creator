@@ -49,8 +49,8 @@ test("grace notes sound right before their note, and never before the recording 
     ...fromTranscription(perform({ meters: [FOUR], vocal: [[0, 8, 76], [8, 8, 77]] }), ""),
     timing: [{ start: 0, time: 0.05 }, { start: 4, time: 0.55 }],
   };
-  score.melody[0].grace = [74, 75];
-  score.melody[1].grace = [75];
+  score.melody[0].grace = [{ pitch: 74, early: 0.14 }, { pitch: 75, early: 0.07 }];
+  score.melody[1].grace = [{ pitch: 75, early: 0.07 }];
   const right = toPlayback(score, "piano").map(({ start, end, pitch }) => [pitch, start.toFixed(2), end.toFixed(2)]);
   expect(right).toEqual([
     // There is no time left for the D in front of it.
@@ -59,6 +59,23 @@ test("grace notes sound right before their note, and never before the recording 
     [75, "0.98", "1.05"],
     [77, "1.05", "2.05"],
   ]);
+});
+
+test("a rolled chord and a swipe over the keys sound as fast as they were played", () => {
+  const heard = perform({ ...tune, piano: left });
+  const [first, second] = [heard.beats[4].time, heard.beats[8].time];
+  const key = (start: number, length: number, pitch: number) => ({ start, end: start + length, pitch, velocity: 70 });
+  const roll = [60, 64, 67, 71].map((pitch, i) => key(first + 0.05 * i, 1, pitch));
+  const white = [72, 74, 76, 77, 79, 81, 83, 84];
+  const swipe = white.map((pitch, i) => key(second - 0.03 * (white.length - i), 0.04, pitch));
+  const piano = [...heard.piano!, ...roll, ...swipe, key(second, 1, 86)];
+  const played = toPlayback(fromTranscription({ ...heard, piano }, ""), "piano");
+  expect(played).toHaveLength(piano.length);
+  for (const quick of [roll, swipe]) {
+    const heardAt = quick.map(({ pitch }) => played.find((note) => note.pitch === pitch)!.start);
+    quick.forEach(({ start }, i) => expect(heardAt[i] - heardAt[0]).toBeCloseTo(start - quick[0].start));
+    expect(Math.abs(heardAt[0] - quick[0].start)).toBeLessThan(0.05);
+  }
 });
 
 test("every place of the score has its second, also between and outside of the beats", () => {

@@ -1,7 +1,7 @@
 import type { Bar } from "./bars";
-import { cheapestPath, mod } from "./numbers";
+import { cheapestPath, mod, sum } from "./numbers";
 import { groupByStart } from "./timeline";
-import type { Note, Transcription } from "./types";
+import type { Grace, Note, Transcription } from "./types";
 
 type HeardPiano = NonNullable<Transcription["piano"]>[number];
 
@@ -13,7 +13,9 @@ type Press = {
   start: number;
   pitch: number;
   hinted: boolean;
-  grace: number[];
+  grace: Grace[];
+  /** Seconds after the key of its chord that is on the beat. */
+  roll: number;
 };
 type Group = { start: number; keys: Press[] };
 
@@ -24,10 +26,17 @@ export const GHOST_VELOCITY = 25;
 // The slides of the trial recording came 36 to 100 ms early and lasted 66 to 123 ms. Chords can be spread as widely,
 // but there the keys stay down.
 /** `early` and `short` in seconds, `close` in sixteenths, `far` in semitones. */
-const SLIDE = { early: 0.03, close: 0.6, short: 0.15, far: 3 };
+const SLIDE = { early: 0.025, close: 0.75, short: 0.15, far: 3 };
+
+/**
+ * The keys of a rolled chord go down one by one, from the lowest to the highest. `gap` in seconds, `close` in
+ * sixteenths, `apart` in semitones on average. Keys that are closer together are a run.
+ */
+const ROLL = { gap: { from: 0.015, to: 0.09 }, close: 0.6, apart: 3 };
 
 const WIDEST_HAND = 14;
-const LOWEST_RIGHT = 67;
+/** Where the hands meet when nothing else tells them apart. */
+const MIDDLE = 66;
 
 /** Tells the hands apart and finds the tune in the right one. `hints` know the tune, but not its octave. */
 export function splitHands(
@@ -41,9 +50,9 @@ export function splitHands(
     .map(({ start, end, pitch }): Press => {
       const on = stepAt(start);
       const seconds = { start, length: end - start };
-      return { seconds, on, off: stepAt(end), start: Math.max(0, Math.round(on)), pitch, hinted: false, grace: [] };
+      return { seconds, on, off: stepAt(end), start: Math.max(0, Math.round(on)), pitch, hinted: false, grace: [], roll: 0 };
     });
-  const groups = groupKeys(takeSlides(keys));
+  const groups = groupKeys(joinRolls(takeSlides(keys)));
   markTune(groups, hints, stepAt);
 
   // The pedal lets the last notes ring on. That is not worth another bar.
@@ -84,19 +93,50 @@ export function splitHands(
 function takeSlides(keys: Press[]): Press[] {
   const leadsTo = new Map<Press, Press>();
   for (const [i, key] of [...keys.entries()].reverse()) {
-    if (key.seconds.length >= SLIDE.short) continue;
+    // A finger that slides to the very next key may forget the first one.
+    const far = key.seconds.length < SLIDE.short ? SLIDE.far : 1;
     const target = keys.slice(i + 1).find((next) => {
       const interval = Math.abs(next.pitch - key.pitch);
       const isEarly = next.seconds.start - key.seconds.start >= SLIDE.early && next.on - key.on < SLIDE.close;
-      return isEarly && interval > 0 && interval <= SLIDE.far;
+      return isEarly && interval > 0 && interval <= far;
     });
     if (!target) continue;
     const main = leadsTo.get(target) ?? target;
-    main.grace.unshift(key.pitch);
+    main.grace.unshift({ pitch: key.pitch, early: main.seconds.start - key.seconds.start });
     leadsTo.set(key, main);
   }
   return keys.filter((key) => !leadsTo.has(key));
 }
+
+/** Writes the keys of a rolled chord at one place: where the one that is nearest to a beat went down. */
+function joinRolls(keys: Press[]): Press[] {
+  const joined = new Map<Press, Press>();
+  keys.forEach((first, i) => {
+    if (joined.has(first)) return;
+    const roll = [first];
+    for (const key of keys.slice(i + 1)) {
+      const last = roll.at(-1)!;
+      const gap = key.seconds.start - last.seconds.start;
+      if (gap > ROLL.gap.to || key.on - last.on > ROLL.close) break;
+      if (gap >= ROLL.gap.from && key.pitch > last.pitch && !joined.has(key)) roll.push(key);
+    }
+    const last = roll.at(-1)!;
+    const isChord = roll.every((key) => key.off > last.on) && last.pitch - first.pitch >= ROLL.apart * (roll.length - 1);
+    if (roll.length < 3 || !isChord) return;
+    const [main] = [...roll].sort((a, b) => offBeat(a) - offBeat(b));
+    // The other hand may play along, or strike its chord together with one of these keys.
+    for (const key of keys) {
+      const near = roll.find((other) => Math.abs(other.seconds.start - key.seconds.start) < ROLL.gap.from) ?? key;
+      const isDuring = first.seconds.start <= near.seconds.start && near.seconds.start <= last.seconds.start;
+      if (!isDuring || key.off <= last.on) continue;
+      joined.set(key, { ...key, start: main.start, roll: near.seconds.start - main.seconds.start });
+    }
+  });
+  return keys.map((key) => joined.get(key) ?? key);
+}
+
+/** An eighth is a better place for a chord than the sixteenth next to it. */
+const offBeat = ({ on, start }: Press) => Math.abs(on - start) + (start % 2 ? 0.3 : 0);
 
 /** A key struck twice within a sixteenth is one note. */
 function groupKeys(keys: Press[]): Group[] {
@@ -114,11 +154,14 @@ function markTune(groups: Group[], hints: Transcription["notes"], stepAt: (time:
     const distance = (key: Press) => Math.round(Math.abs(key.on - at));
     // The bass may play the same note at the same time, so the highest one is the tune.
     const [best] = keys
-      .filter((key) => mod(key.pitch - hint.pitch, 12) === 0 && Math.abs(key.on - at) < 1)
+      .filter((key) => mod(key.pitch - hint.pitch, 12) === 0 && key.pitch >= hint.pitch - 12)
+      .filter((key) => Math.abs(key.on - at) < 1)
       .sort((a, b) => distance(a) - distance(b) || b.pitch - a.pitch);
     if (best) best.hinted = true;
   }
 }
+
+const isHeldAt = (start: number) => (key: Press) => key.on < start && key.off > start;
 
 /** For every group the lowest pitch of the right hand. It moves only when the notes give a good reason. */
 function findSplits(groups: Group[]): number[] {
@@ -126,19 +169,21 @@ function findSplits(groups: Group[]): number[] {
   const lowest = Math.min(...pitches);
   const splits = Array.from({ length: Math.max(...pitches) - lowest + 2 }, (_, i) => lowest + i);
   const rows = groups.map(({ start, keys }, i) => {
-    const around = groups.slice(Math.max(0, i - 8), i + 9).filter((group) => Math.abs(group.start - start) <= 8);
-    const nearby = around.flatMap((group) => group.keys);
+    // Half a bar around, and what is still held down.
+    const nearby = groups
+      .slice(Math.max(0, i - 8), i + 9)
+      .flatMap((group) => (Math.abs(group.start - start) <= 8 ? group.keys : group.keys.filter(isHeldAt(start))))
+      .map((key) => key.pitch);
     return splits.map((split) => {
       const left = keys.filter((key) => key.pitch < split);
       const right = keys.filter((key) => key.pitch >= split);
-      const stretched = [left, right].filter((hand) => hand.length && hand.at(-1)!.pitch - hand[0].pitch > WIDEST_HAND);
-      const gap = Math.min(6, ...nearby.map((key) => Math.abs(key.pitch - (split - 0.5))));
-      return (
-        3 * left.filter((key) => key.hinted).length +
-        2 * stretched.length +
-        0.6 * right.filter((key) => key.pitch < LOWEST_RIGHT).length -
-        0.25 * gap
-      );
+      const reaches = [left, right].filter((hand) => hand.length).map((hand) => hand.at(-1)!.pitch - hand[0].pitch);
+      const tooWide = sum(reaches.map((reach) => Math.max(0, reach - WIDEST_HAND)));
+      const strayed = sum(keys.map(({ pitch }) => Math.max(0, pitch < split ? pitch - MIDDLE : MIDDLE - pitch)));
+      const isBetween = Math.min(...nearby) < split && Math.max(...nearby) >= split;
+      // The hands keep apart, but not so much that one of them plays everything.
+      const room = isBetween ? Math.min(6, ...nearby.map((pitch) => Math.abs(pitch - split + 0.5))) : 2;
+      return 3 * left.filter((key) => key.hinted).length + 3 * tooWide + 0.2 * strayed - 0.25 * room;
     });
   });
   return cheapestPath(rows, (from, to) => 0.06 * Math.abs(from - to)).map((state) => splits[state]);
@@ -152,6 +197,8 @@ function writeGroups(groups: Group[], line: Group[], end: number): Omit<Note, "i
     // Up to an eighth, but a key that comes up a moment late does not add one.
     const heard = Math.max(2, 2 * Math.ceil(held / 2 - 0.25));
     const duration = Math.min(gap <= 4 || held >= 0.45 * gap ? gap : Math.min(gap, heard), end - start);
-    return keys.map(({ pitch, grace }) => ({ start, duration, pitch, ...(grace.length && { grace }) }));
+    return keys.map(({ pitch, grace, roll }) => {
+      return { start, duration, pitch, ...(grace.length && { grace }), ...(roll && { roll }) };
+    });
   });
 }

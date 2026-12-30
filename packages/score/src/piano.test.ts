@@ -19,12 +19,30 @@ const hands = (score: Score) => {
   const { left, right } = score.accompaniment;
   return { melody: written(score.melody), left: written(left), right: written(right) };
 };
+const quick = (pitch: number, early: number) => ({ pitch, early: expect.closeTo(early) });
 const play = (piano: Written[], more: Partial<Tune> = {}) =>
   hands(fromTranscription(perform({ meters: BARS, piano, keys: [[0, major("C")]], ...more }), ""));
 
 test("both hands come back from a solo piano", () => {
   const quarter = (start: number) => 0.6 + start / 300;
   expect(play([...left, ...melody], { quarter, jitter: 0.015 })).toEqual({ melody, left, right: [] });
+});
+
+test("the beats move to where the hands play", () => {
+  const heard = perform({ meters: BARS, piano: [...left, ...melody], quarter: (start) => 0.6 + start / 300 });
+  // The model is up to a fifth of a beat early or late, and drifts from one to the other.
+  const beats = heard.beats.map((beat, i) => ({ ...beat, time: beat.time + 0.12 * Math.sin(i / 2) }));
+  const score = fromTranscription({ ...heard, beats }, "");
+  expect(hands(score)).toEqual({ melody, left, right: [] });
+  score.timing.forEach(({ time }, i) => expect(Math.abs(time - heard.beats[i].time)).toBeLessThan(0.03));
+});
+
+test("a first note that comes before a late beat does not add one", () => {
+  const heard = perform({ meters: BARS, piano: [...left, ...melody] });
+  const beats = heard.beats.map((beat) => ({ ...beat, time: beat.time + 0.08 }));
+  const score = fromTranscription({ ...heard, beats }, "");
+  expect(score).toMatchObject({ length: 64, meters: [{ start: 0, value: FOUR }] });
+  expect(hands(score)).toEqual({ melody, left, right: [] });
 });
 
 test("chords under the tune belong to the right hand and last as long as the tune", () => {
@@ -54,7 +72,7 @@ test("a quick slide becomes a grace note", () => {
   const score = fromTranscription({ ...heard, piano: [...heard.piano!, ...slide] }, "");
   expect(hands(score)).toEqual({ melody, left, right: [] });
   const graces = score.melody.filter((note) => note.grace).map(({ start, pitch, grace }) => ({ start, pitch, grace }));
-  expect(graces).toEqual([{ start: 32, pitch: 72, grace: [70, 71] }]);
+  expect(graces).toEqual([{ start: 32, pitch: 72, grace: [quick(70, 0.11), quick(71, 0.05)] }]);
 });
 
 test("a slide may turn around and end up to three semitones away", () => {
@@ -66,7 +84,38 @@ test("a slide may turn around and end up to three semitones away", () => {
   ];
   const score = fromTranscription({ ...heard, piano: [...heard.piano!, ...turn] }, "");
   expect(hands(score)).toEqual({ melody, left, right: [] });
-  expect(score.melody.find((note) => note.start === 32)?.grace).toEqual([71, 69]);
+  expect(score.melody.find((note) => note.start === 32)?.grace).toEqual([quick(71, 0.07), quick(69, 0.035)]);
+});
+
+test("a slide to the very next key is one even when the finger stays on the first", () => {
+  const heard = perform({ meters: BARS, piano: [...left, ...melody] });
+  const beat = heard.beats[8].time;
+  const slide = { start: beat - 0.05, end: beat + 0.5, pitch: 71, velocity: 60 };
+  const score = fromTranscription({ ...heard, piano: [...heard.piano!, slide] }, "");
+  expect(hands(score)).toEqual({ melody, left, right: [] });
+  expect(score.melody.find((note) => note.start === 32)?.grace).toEqual([quick(71, 0.05)]);
+});
+
+test("a rolled chord is written as one chord, and the notes know when they sound", () => {
+  const heard = perform({ meters: BARS, piano: [...left, ...melody] });
+  const beat = heard.beats[8].time;
+  // The tune comes on the beat and the keys below it one by one before. In the last one they are too close: a run.
+  const roll = (pitches: number[]) =>
+    pitches.map((pitch, i) => ({ start: beat - 0.06 * (pitches.length - i), end: beat + 0.8, pitch, velocity: 60 }));
+  const written = (pitches: number[]) => {
+    const { melody, accompaniment } = fromTranscription({ ...heard, piano: [...heard.piano!, ...roll(pitches)] }, "");
+    const notes = [...melody, ...(accompaniment.type === "recorded" ? accompaniment.right : [])];
+    return notes.filter((note) => note.start === 32).map(({ pitch, roll }) => [pitch, roll && Math.round(100 * roll)]);
+  };
+  expect(written([64, 67])).toEqual([[72, undefined], [64, -12], [67, -6]]);
+  expect(written([60, 64, 67])).toEqual([[72, undefined], [60, -18], [64, -12], [67, -6]]);
+  // The left hand strikes a chord together with the last key, and that one is not rolled.
+  const bass = [36, 40].map((pitch) => ({ start: beat + 0.004, end: beat + 0.8, pitch, velocity: 60 }));
+  const both = fromTranscription({ ...heard, piano: [...heard.piano!, ...roll([64, 67]), ...bass] }, "");
+  if (both.accompaniment.type !== "recorded") throw new Error("not a piano score");
+  const below = both.accompaniment.left.filter((note) => note.start === 32);
+  expect(below.map(({ pitch, roll }) => [pitch, roll ?? 0])).toEqual([[36, 0], [40, 0], [41, 0]]);
+  expect(written([67, 69]).every(([, roll]) => roll === undefined)).toBe(true);
 });
 
 test("a voice that moves under a held note is not the tune", () => {
@@ -100,6 +149,15 @@ test("the hands share the keys the way hands can", () => {
   // One hand cannot reach from C2 to D4, so the D belongs to the tune.
   const wide = pitches([[0, 16, 36], [0, 16, 62], [0, 16, 72], [16, 16, 36], [16, 16, 62], [16, 16, 72]]);
   expect(wide).toEqual({ left: [36, 36], right: [62, 62, 72, 72] });
+  // Both hands play chords. No hand reaches from the lowest to the highest note.
+  const chords = [2, 6, 12].flatMap((at) => [57, 60, 72, 76, 79].map((pitch): Written => [at, 2, pitch]));
+  expect(pitches([[0, 2, 45], ...chords])).toEqual({
+    left: [45, 57, 60, 57, 60, 57, 60],
+    right: [72, 76, 72, 76, 72, 76, 79, 79, 79],
+  });
+  // A bass note alone stays in the left hand, even when the last thing it played was high up.
+  const alone = pitches([...line(0, [2, 43], [2, 50], [2, 55], [2, 62], [8, 67]), [16, 8, 48], [18, 8, 76], [20, 8, 79]]);
+  expect(alone.left).toContain(48);
   // An octave in the bass, with the tune as far above.
   expect(pitches([[0, 16, 48], [0, 16, 60], [0, 16, 72]])).toEqual({ left: [48, 60], right: [72] });
   // The left hand climbs when the tune is high.

@@ -1,6 +1,6 @@
-import { barLength } from "./bars";
+import { barLength, barsOf } from "./bars";
 import { interpolate, median } from "./numbers";
-import { tidyChanges } from "./timeline";
+import { tidyChanges, valueAt } from "./timeline";
 import type { Change, Meter, Score, Transcription } from "./types";
 
 type Beat = Transcription["beats"][number];
@@ -36,6 +36,19 @@ export function layGrid(heard: Beat[], notes: Span[]): Grid {
     }
   }
   return { timing, meters: tidyChanges(meters), length };
+}
+
+/** Takes away the bars before `first`, where the music begins. */
+export function dropSilence(grid: Grid, first: number): Grid {
+  const cut = barsOf(grid).filter((bar) => bar.start <= first).at(-1)?.start ?? 0;
+  if (cut === 0) return grid;
+  const moved = <T extends { start: number }>(list: T[]) =>
+    list.filter(({ start }) => start >= cut).map((entry) => ({ ...entry, start: entry.start - cut }));
+  return {
+    timing: moved(grid.timing),
+    meters: tidyChanges([{ start: 0, value: valueAt(grid.meters, cut)! }, ...moved(grid.meters)]),
+    length: grid.length - cut,
+  };
 }
 
 const newBar = (meter: Meter): HeardBar => ({ meter, step: 16 / meter.unit, times: [] });

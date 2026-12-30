@@ -13,8 +13,15 @@ export function strike(notes: Note[]): Strike[] {
   });
 }
 
+/** Everything that can be corrected: the upper and the inner voice of the right hand, and a recorded left hand. */
+export function voicesOf(score: Score): Strike[][] {
+  const { upper, inner } = rightHand(score);
+  const { accompaniment } = score;
+  return [upper, inner, accompaniment.type === "recorded" ? accompaniment.left : []].map(strike);
+}
+
 /** The right hand: the melody with what moves along below it, and the rest, which needs stems of its own. */
-export function rightHand({ melody, accompaniment }: Score): { upper: Note[]; inner: Note[] } {
+function rightHand({ melody, accompaniment }: Score): { upper: Note[]; inner: Note[] } {
   const right = accompaniment.type === "recorded" ? accompaniment.right : [];
   const lengths = new Map(melody.map((note) => [note.start, note.duration]));
   const movesAlong = (note: Note) => lengths.get(note.start) === note.duration;

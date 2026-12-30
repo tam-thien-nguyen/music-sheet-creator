@@ -1,8 +1,6 @@
 import { arrangeLeftHand } from "./arrange";
 import type { Format, Note, PlayedNote, Score } from "./types";
 
-const GRACE_SECONDS = 0.07;
-
 /**
  * The second in the recording at which a place in the score, in sixteenths, was played. Copies no arrays, because a
  * long song asks ten thousand times.
@@ -22,11 +20,11 @@ export function toPlayback(score: Score, format: Format): PlayedNote[] {
     format === "piano" ? score : { ...score, accompaniment: { type: "arranged", pattern: "block" } },
   );
   const play = (note: Note, hand: PlayedNote["hand"]): PlayedNote[] => {
-    const start = timeAt(score, note.start);
+    const start = Math.max(0, timeAt(score, note.start) + (note.roll ?? 0));
     const end = timeAt(score, note.start + note.duration);
-    const grace = (note.grace ?? []).map((pitch, i, all) => ({
-      start: Math.max(0, start - (all.length - i) * GRACE_SECONDS),
-      end: start - (all.length - i - 1) * GRACE_SECONDS,
+    const grace = (note.grace ?? []).map(({ pitch, early }, i, all) => ({
+      start: Math.max(0, start - early),
+      end: start - (all[i + 1]?.early ?? 0),
       pitch,
       hand,
     }));

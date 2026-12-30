@@ -45,9 +45,10 @@ describe("notes of the melody", () => {
   test("change their pitch, and the quick notes before them go along", () => {
     const score = edited(song([[0, 4, 60]]), { type: "changeNote", id: "m0", pitch: 61 });
     expect(melody(score)).toEqual([[0, 4, 61]]);
-    const withGrace = { ...tune, melody: [{ ...tune.melody[0], grace: [58, 59] }] };
+    const grace = [{ pitch: 58, early: 0.14 }, { pitch: 59, early: 0.07 }];
+    const withGrace = { ...tune, melody: [{ ...tune.melody[0], grace }] };
     const higher = applyEdit(withGrace, { type: "changeNote", id: "m0", pitch: 72 });
-    expect(higher.melody[0].grace).toEqual([70, 71]);
+    expect(higher.melody[0].grace).toEqual([{ pitch: 70, early: 0.14 }, { pitch: 71, early: 0.07 }]);
   });
 
   test("grow until the next note, never over it", () => {

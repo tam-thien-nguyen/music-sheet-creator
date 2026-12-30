@@ -96,7 +96,7 @@ export function describe(score: Score, { hand, id, start }: Place) {
   const note = id === undefined ? undefined : findNote(score, id);
   const isArranged = hand === "left" && score.accompaniment.type === "arranged";
   return {
-    name: note && noteName(score, note),
+    name: note && noteName(score, note.id),
     isFromChord: isArranged && Boolean(valueAt(score.chords, start)),
     chord: score.chords.find((chord) => chord.start === start)?.value,
     chordInEffect: valueAt(score.chords, start),

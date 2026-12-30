@@ -2,8 +2,8 @@ import { barLength, barsOf } from "./bars";
 import { pitchClass, simplestKey, spell } from "./harmony";
 import { mod } from "./numbers";
 import { tidyChanges, valueAt } from "./timeline";
-import type { Change, Chord, Edit, Meter, Note, Score } from "./types";
-import { rightHand, strike, type Strike } from "./voices";
+import type { Change, Chord, Edit, Grace, Meter, Note, Score } from "./types";
+import { voicesOf, type Strike } from "./voices";
 
 const LOWEST = 21;
 const HIGHEST = 108;
@@ -47,12 +47,6 @@ export function findNote(score: Score, id: string): Note | undefined {
   }
 }
 
-function voicesOf(score: Score): Strike[][] {
-  const { upper, inner } = rightHand(score);
-  const { accompaniment } = score;
-  return [upper, inner, accompaniment.type === "recorded" ? accompaniment.left : []].map(strike);
-}
-
 /** Passes every note of the score through `change`, which may leave it out. */
 function mapNotes(score: Score, change: (note: Note) => Note[]): Score {
   const map = (notes: Note[]) => notes.flatMap(change).sort(inOrder);
@@ -72,7 +66,10 @@ function allNotes({ melody, accompaniment }: Score): Note[] {
 }
 
 const isOnPiano = ({ pitch, grace = [] }: Pick<Note, "pitch" | "grace">) =>
-  [pitch, ...grace].every((key) => LOWEST <= key && key <= HIGHEST);
+  [pitch, ...grace.map((quick) => quick.pitch)].every((key) => LOWEST <= key && key <= HIGHEST);
+
+const movedBy = (semitones: number, grace: Grace[]) =>
+  grace.map((quick) => ({ ...quick, pitch: quick.pitch + semitones }));
 
 /** Where a stem may stand among the others of its voice: not on one of them, and only until the next one. */
 function fit(voice: Strike[], start: number, duration: number, length: number) {
@@ -118,7 +115,7 @@ function changeNote(score: Score, edit: Extract<Edit, { type: "changeNote" }>): 
   const place = fit(others, edit.start ?? before.start, edit.duration ?? before.duration, score.length);
   const { pitch = before.pitch } = edit;
   // Quick notes lead into this one, so they keep their distance.
-  const after = { pitch, ...(before.grace && { grace: before.grace.map((quick) => quick + pitch - before.pitch) }) };
+  const after = { pitch, ...(before.grace && { grace: movedBy(pitch - before.pitch, before.grace) }) };
   if (!place || !isOnPiano(after)) return score;
   const isMoved = place.start !== before.start || place.duration !== before.duration;
   if (!isMoved && pitch === before.pitch) return score;
@@ -205,7 +202,7 @@ function meterOf(length: number, similar: Meter): Meter {
 
 function transpose(score: Score, semitones: number): Score {
   const moved = mapNotes(score, ({ grace, ...note }) => [
-    { ...note, pitch: note.pitch + semitones, ...(grace && { grace: grace.map((pitch) => pitch + semitones) }) },
+    { ...note, pitch: note.pitch + semitones, ...(grace && { grace: movedBy(semitones, grace) }) },
   ]);
   if (!semitones || !allNotes(moved).every(isOnPiano)) return score;
   const keys = score.keys.map(({ start, value: { tonic, mode } }) => {

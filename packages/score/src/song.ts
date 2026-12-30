@@ -1,6 +1,6 @@
 import type { Bar } from "./bars";
 import { median } from "./numbers";
-import type { Note, Transcription } from "./types";
+import type { Grace, Note, Transcription } from "./types";
 
 type HeardNote = Transcription["notes"][number];
 
@@ -25,12 +25,14 @@ export function songMelody(heard: HeardNote[], bars: Bar[], stepAt: (time: numbe
     .map(place)
     .filter((note) => quiet.some(({ start, length }) => start <= note.from && note.from < start + length));
 
-  const line: (ReturnType<typeof place> & { grace?: number[] })[] = [];
+  const line: (ReturnType<typeof place> & { grace?: Grace[] })[] = [];
   for (const note of [...sung, ...played].sort((a, b) => a.start - b.start)) {
     const before = line.at(-1);
     if (before?.from !== note.from) line.push(note);
     else if (before.start < note.start && before.seconds < GRACE_SECONDS && before.pitch !== note.pitch) {
-      line.splice(-1, 1, { ...note, grace: [...(before.grace ?? []), before.pitch] });
+      const early = note.start - before.start;
+      const earlier = (before.grace ?? []).map((quick) => ({ ...quick, early: quick.early + early }));
+      line.splice(-1, 1, { ...note, grace: [...earlier, { pitch: before.pitch, early }] });
     } else if (note.seconds > before.seconds) line.splice(-1, 1, note);
   }
   return line.map(({ from, to, pitch, grace }, i) => {

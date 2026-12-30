@@ -85,6 +85,14 @@ test("notes before the first beat get beats of their own", () => {
   expect(score.timing[0].start).toBe(0);
 });
 
+test("silent bars before the music are left out", () => {
+  const score = write({ meters: [FOUR, FOUR, FOUR, FOUR], vocal: line(36, [4, 67], [8, 69], [16, 72]) });
+  expect(written(score.melody)).toEqual(line(4, [4, 67], [8, 69], [16, 72]));
+  expect(score).toMatchObject({ length: 32, meters: [{ start: 0, value: FOUR }] });
+  // The third bar was heard after 1.5 seconds and two bars of two seconds each.
+  expect(score.timing[0]).toEqual({ start: 0, time: 5.5 });
+});
+
 test("a note slightly before the first beat belongs to it", () => {
   const score = write({ meters: [FOUR], vocal: [[-0.4, 16, 72]] });
   expect(meters(score)).toEqual(["0: 4/4"]);
@@ -205,7 +213,7 @@ test("a quick note into the next one becomes a grace note", () => {
   const notes: Transcription["notes"] = [heard.notes[0], sing(beat - 0.04, beat + 0.03, 71), heard.notes[1]];
   const { melody } = fromTranscription({ ...heard, notes }, "");
   expect(written(melody)).toEqual(line(0, [8, 67], [8, 72]));
-  expect(melody.map((note) => note.grace)).toEqual([undefined, [71]]);
+  expect(melody.map((note) => note.grace)).toEqual([undefined, [{ pitch: 71, early: expect.closeTo(0.04) }]]);
   // No grace note: a long one, one that starts together with the tune, and a stutter on the same pitch.
   const others = [
     sing(beat - 0.04, beat + 0.4, 64),

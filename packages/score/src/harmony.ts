@@ -39,6 +39,33 @@ export function spellLeading(pitch: number, name: PitchName, target: { pitch: nu
   return target.pitch - pitch === 1 && name[0] === target.name[0] ? nameAt(fifthsOf(name) + 12) : name;
 }
 
+const isInKey = (name: PitchName, key: Key) => {
+  const sharps = fifthsOf(name) - signature(key);
+  return -1 <= sharps && sharps <= 5;
+};
+
+/**
+ * Names notes that sound together, the lowest first, so that they are easy to read. A foreign flat right below the
+ * next note is a sharp, G# to A, and no line of the staff holds two notes. White keys keep the name that people know.
+ */
+export function spellTogether(
+  notes: { pitch: number; name: PitchName; isChordTone: boolean }[],
+  next: { pitch: number; name: PitchName }[],
+  key: Key,
+): PitchName[] {
+  const names = notes.map(({ pitch, name, isChordTone }) => {
+    const target = next.find((note) => note.pitch === pitch + 1);
+    return target && name.endsWith("b") && !isChordTone && !isInKey(name, key) ? spellLeading(pitch, name, target) : name;
+  });
+  notes.slice(1).forEach(({ pitch }, i) => {
+    const [lower, upper] = [names[i], names[i + 1]];
+    if (pitch - notes[i].pitch > 2 || lower[0] !== upper[0]) return;
+    if (lower.endsWith("b")) names[i] = nameAt(fifthsOf(lower) + 12);
+    else names[i + 1] = nameAt(fifthsOf(upper) - 12);
+  });
+  return names;
+}
+
 /** Writes A# major as Bb major. */
 export function simplestKey({ tonic, mode }: Key): Key {
   const sharps = signature({ tonic, mode });

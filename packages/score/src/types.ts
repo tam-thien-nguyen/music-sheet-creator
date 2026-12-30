@@ -40,8 +40,19 @@ export type Accompaniment =
 /** In effect until the next change. */
 export type Change<T> = { start: number; value: T };
 
-/** `pitch` is the MIDI number that sounds. `grace` holds the quick notes right before this one. */
-export type Note = { id: string; start: number; duration: number; pitch: number; grace?: number[] };
+/** `pitch` is the MIDI number that sounds. */
+export type Note = {
+  id: string;
+  start: number;
+  duration: number;
+  pitch: number;
+  /** The quick notes right before this one, `early` seconds ahead of it. The first one comes first. */
+  grace?: Grace[];
+  /** In a chord whose keys go down one after the other: the seconds from `start` to this key. May be below zero. */
+  roll?: number;
+};
+
+export type Grace = { pitch: number; early: number };
 
 export type Meter = { beats: number; unit: 2 | 4 | 8 | 16 };
 

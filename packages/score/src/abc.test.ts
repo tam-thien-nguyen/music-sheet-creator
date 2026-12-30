@@ -155,9 +155,40 @@ test("accidentals follow the key, last for a bar and take their name from the ch
   expect(inKey("Bb", "Ab/Gb", line(0, [16, 66], [16, 68]))).toBe("_G16|_A16|]");
   // A tie joins two notes of one name, even when the key changes in between.
   const keys = [{ start: 0, value: major("E") }, { start: 16, value: major("Gb") }];
-  expect(music(song({ length: 32, keys, melody: [[0, 32, 66]] }))).toBe("F16-|[K:Gb]^F16|]");
+  expect(music(song({ length: 32, keys, melody: [[0, 32, 66]] }))).toBe("F16-|[K:Gb]F16|]");
   // C flat lies in the octave above B.
   expect(inKey("Gb", "Gb", line(0, [16, 71], [16, 60]))).toBe("c16|=C16|]");
+});
+
+test("a tied note does not show its accidental again, but the next note on that line does", () => {
+  const keys = [{ start: 0, value: major("F") }];
+  const later = (pitch: number) => music(song({ length: 32, keys, melody: line(0, [12, 72], [8, 68], [4, pitch], [8, 65]) }));
+  expect(later(69)).toBe("c12 ^G4-|G4 A4 F8|]");
+  expect(later(67)).toBe("c12 _A4-|A4 G4 F8|]");
+  expect(later(68)).toBe("c12 _A4-|A4 _A4 F8|]");
+  // A tie inside the bar is already covered by the first sign.
+  expect(music(song({ keys, melody: line(0, [2, 72], [8, 68], [6, 67]) }))).toBe("c2_A6- A2G6|]");
+});
+
+test("a foreign note names the way it goes, and no line holds two notes of a chord", () => {
+  const inF = (melody: Written[], right: Written[] = [], chord = "F") =>
+    music(
+      song({
+        keys: [{ start: 0, value: major("F") }],
+        chords: [{ start: 0, value: parseChord(chord)! }],
+        melody,
+        accompaniment: recorded([[0, 16, 41]], right),
+      }),
+      "piano",
+    );
+  // Up to A it is G sharp, down to G it is A flat.
+  expect(inF(line(0, [4, 68], [12, 69]))).toBe("^G4 A4- A8|]");
+  expect(inF(line(0, [4, 68], [12, 67]))).toBe("_A4 G4- G8|]");
+  // The chord knows better, and so does the key.
+  expect(inF(line(0, [4, 68], [12, 69]), [], "Fm")).toBe("_A4 =A4- A8|]");
+  expect(inF(line(0, [4, 70], [12, 71]))).toBe("B4 =B4- B8|]");
+  expect(inF([[0, 16, 69]], [[0, 16, 68]])).toBe("[^GA]16|]");
+  expect(inF([[0, 16, 66]], [[0, 16, 65]], "D")).toBe("[F_G]16|]");
 });
 
 test("a change of key and meter stands at the bar line, in both hands", () => {
@@ -189,7 +220,7 @@ test("the right hand shows chords in one voice and moving notes in a second one"
 
 test("grace notes stand before their note and are clicked with it", () => {
   const score = song({ melody: [[0, 8, 72], [8, 8, 76]], accompaniment: recorded([[0, 16, 48]], [[8, 8, 67]]) });
-  score.melody[1].grace = [74, 75];
+  score.melody[1].grace = [{ pitch: 74, early: 0.14 }, { pitch: 75, early: 0.07 }];
   const { abc, notesAt } = toAbc(score, "piano");
   expect(music(score, "piano")).toBe("c8 {d^d}[Ge]8|]");
   const at = abc.lastIndexOf("{");
@@ -197,10 +228,19 @@ test("grace notes stand before their note and are clicked with it", () => {
   expect(notesAt(at - 1)).toEqual([]);
 });
 
+test("a rolled chord has a wavy line where it starts, not where it goes on", () => {
+  const score = song({ length: 32, melody: [[8, 16, 72]], accompaniment: recorded([[8, 8, 48]], [[8, 16, 64]]) });
+  score.melody[0].roll = 0.1;
+  expect(music(score, "piano", 0)).toBe("z8 !arpeggio![Ec]8-|[Ec]8 z8|]");
+  // A lead sheet has only the tune, and one note cannot be rolled.
+  expect(music(score, "lead")).toBe("z8 c8-|c8 z8|]");
+});
+
 test("a grace note a semitone below its note stands on the line below", () => {
   const score = song({ keys: [{ start: 0, value: major("Bb") }], melody: [[0, 8, 74], [8, 8, 72]] });
   const [first, second] = score.melody;
-  const melody = [{ ...first, grace: [73] }, { ...second, grace: [73] }];
+  const grace = [{ pitch: 73, early: 0.07 }];
+  const melody = [{ ...first, grace }, { ...second, grace }];
   // C# leads up to D, and that sharp lasts for the bar. On the way down to C the same key is Db.
   expect(music({ ...score, melody })).toBe("{^c}d8 {_d}=c8|]");
 });
@@ -322,7 +362,15 @@ function readVoice(items: VoiceItem[], key: KeySignature) {
   const barLines: number[] = [];
   let signature = key.accidentals ?? [];
   let signs = new Map<number, string>();
+  // The keys that go on over a tie, by line of the staff.
+  let held = new Map<number, number[]>();
   let at = 0;
+  const pitchOn = (line: number) => {
+    const step = ((line % 7) + 7) % 7;
+    const sign = signs.get(line) ?? signature.find(({ note }) => note.toUpperCase() === "CDEFGAB"[step])?.acc;
+    const shift = { sharp: 1, flat: -1, natural: 0, none: 0 }[sign ?? "none"] ?? NaN;
+    return 60 + 12 * Math.floor(line / 7) + [0, 2, 4, 5, 7, 9, 11][step] + shift;
+  };
   for (const item of items) {
     if (item.el_type === "key") signature = item.accidentals ?? [];
     if (item.el_type === "bar") {
@@ -330,13 +378,21 @@ function readVoice(items: VoiceItem[], key: KeySignature) {
       signs = new Map();
     }
     if (item.el_type !== "note") continue;
-    const pitches = (item.pitches ?? []).map(({ pitch: line, accidental }) => {
+    const read = (item.pitches ?? []).map(({ pitch: line, accidental, endTie }): [number, number] => {
+      if (endTie) {
+        // Whoever reads "A" after a tied A flat does not know which one is meant, so that one needs a sign.
+        if (accidental) return [line, NaN];
+        const [pitch, ...others] = held.get(line) ?? [];
+        held.set(line, others);
+        if (pitch !== pitchOn(line)) signs.set(line, "unclear");
+        return [line, pitch];
+      }
       if (accidental) signs.set(line, accidental);
-      const step = ((line % 7) + 7) % 7;
-      const sign = signs.get(line) ?? signature.find(({ note }) => note.toUpperCase() === "CDEFGAB"[step])?.acc;
-      const shift = { sharp: 1, flat: -1 }[sign ?? ""] ?? 0;
-      return 60 + 12 * Math.floor(line / 7) + [0, 2, 4, 5, 7, 9, 11][step] + shift;
+      return [line, pitchOn(line)];
     });
+    held = new Map();
+    for (const [line, pitch] of read) held.set(line, [...(held.get(line) ?? []), pitch]);
+    const pitches = read.map(([, pitch]) => pitch);
     const { startChar, endChar } = item;
     const fromTie = Boolean(item.pitches?.some((pitch) => pitch.endTie));
     const toTie = Boolean(item.pitches?.some((pitch) => pitch.startTie));
