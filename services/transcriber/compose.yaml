@@ -1,0 +1,41 @@
+name: sheet-transcriber
+services:
+  transcriber:
+    build: .
+    image: sheet-transcriber
+    restart: "no"
+    init: true
+    environment:
+      # The Worker shows this key. Everybody else is turned away.
+      TRANSCRIBER_KEY: ${TRANSCRIBER_KEY:?Write a key into .env}
+    # Locks. It runs code that came with the models, so it sees nothing but the models and has no way out.
+    networks: [inside]
+    volumes: ["./models:/models:ro"]
+    user: "10001:10001"
+    read_only: true
+    tmpfs: ["/tmp:size=64m,mode=1777,noexec,nosuid,nodev"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 5g
+    # Everything else on this computer comes first.
+    cpu_shares: 256
+
+  # A network without a way out has no way in either. This one stands in both and only passes requests on.
+  door:
+    image: sheet-transcriber
+    pull_policy: never
+    command: socat TCP-LISTEN:8789,fork,reuseaddr TCP:transcriber:8789
+    restart: "no"
+    init: true
+    depends_on: [transcriber]
+    networks: [inside, outside]
+    ports: ["127.0.0.1:8789:8789"]
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+networks:
+  inside:
+    internal: true
+  outside:

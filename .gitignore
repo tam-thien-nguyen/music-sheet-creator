@@ -22,6 +22,9 @@ apps/web/public/assets/
 .dev.vars*
 *.pem
 
+# the AI models, about 3 GB, fetched by services/transcriber/models.py
+services/transcriber/models/
+
 # trial scripts, a real song and sample sheets: only on this computer
 prototype/
 
