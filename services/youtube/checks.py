@@ -3,6 +3,7 @@
 import ctypes
 import os
 import socket
+import sys
 from concurrent.futures import ThreadPoolExecutor
 
 # DSM, its secure page, files, remote login, the web pages of routers, and Portainer.
@@ -79,3 +80,12 @@ def passes(name, check):
         problems, note = [f"{type(error).__name__}: {error}"], ""
     print(f"{'HỎNG' if problems else 'ĐẠT '}  {name}: {', '.join(problems) or note}")
     return not problems
+
+
+def is_closed():
+    """No door is opened in a container that is not locked."""
+    return all([passes("Container bị khoá quyền", locks), passes("Không gọi được mạng trong nhà", home)])
+
+
+if __name__ == "__main__":
+    sys.exit(not is_closed())

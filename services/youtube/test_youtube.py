@@ -48,9 +48,22 @@ class Download(unittest.TestCase):
         self.assertEqual(self.code_of(late), "download")
 
 
+class Works(unittest.TestCase):
+    def test_a_block_is_no_reason_to_ask_another_machine_at_the_same_home(self):
+        with patch("builtins.print"):
+            for answer, expected in [
+                (yt_dlp(title="Big Buck Bunny", file="m4a"), True),
+                (yt_dlp(code=1, error="WARNING: HTTP Error 429: Too Many Requests"), True),
+                (yt_dlp(code=1, error="ERROR: Unable to extract player"), False),
+            ]:
+                with answer:
+                    self.assertIs(youtube.works(), expected)
+
+
 class Serve(unittest.TestCase):
     def setUp(self):
-        self.server = serve.Server(("127.0.0.1", 0), KEY)
+        self.doubts = []
+        self.server = serve.Server(("127.0.0.1", 0), KEY, lambda: self.doubts.append("doubt"))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -86,6 +99,15 @@ class Serve(unittest.TestCase):
         with yt_dlp(code=101), patch("builtins.print"):
             response, body = self.get(f"/sound/{VIDEO}")
         self.assertEqual((response.status, json.loads(body)), (422, {"error": "too-long"}))
+
+    def test_only_a_video_that_did_not_come_makes_this_machine_suspicious(self):
+        for fake in [yt_dlp(code=101), yt_dlp(code=1, error="HTTP Error 429"), yt_dlp(title="Song", file="m4a")]:
+            with fake, patch("builtins.print"):
+                self.get(f"/sound/{VIDEO}")
+        self.assertEqual(self.doubts, [])
+        with yt_dlp(code=1, error="ERROR: Private video"), patch("builtins.print"):
+            self.get(f"/sound/{VIDEO}")
+        self.assertEqual(self.doubts, ["doubt"])
 
 
 if __name__ == "__main__":

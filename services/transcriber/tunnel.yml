@@ -1,0 +1,5 @@
+# Where the tunnel leads: to the AI, and only to its two paths.
+ingress:
+  - path: ^/jobs(/[\w-]{22})?$
+    service: http://10.89.0.2:8789
+  - service: http_status:404

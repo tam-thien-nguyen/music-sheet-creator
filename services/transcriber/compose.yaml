@@ -3,13 +3,15 @@ services:
   transcriber:
     build: .
     image: sheet-transcriber
-    restart: "no"
+    restart: unless-stopped
     init: true
     environment:
       # The Worker shows this key. Everybody else is turned away.
       TRANSCRIBER_KEY: ${TRANSCRIBER_KEY:?Write a key into .env}
     # Locks. It runs code that came with the models, so it sees nothing but the models and has no way out.
-    networks: [inside]
+    networks:
+      inside:
+        ipv4_address: 10.89.0.2
     volumes: ["./models:/models:ro"]
     user: "10001:10001"
     read_only: true
@@ -25,7 +27,7 @@ services:
     image: sheet-transcriber
     pull_policy: never
     command: socat TCP-LISTEN:8789,fork,reuseaddr TCP:transcriber:8789
-    restart: "no"
+    restart: unless-stopped
     init: true
     depends_on: [transcriber]
     networks: [inside, outside]
@@ -35,7 +37,62 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 64m
+
+  # The way in for the Worker. These two start only with COMPOSE_PROFILES=online, and their image is that of the YouTube
+  # part, which has everything they need. The gate leaves one place at home open, the AI.
+  gate:
+    profiles: [online]
+    build: ../youtube
+    image: sheet-youtube
+    command: ["sh", "/app/gate.sh"]
+    restart: unless-stopped
+    init: true
+    environment:
+      OPEN: 10.89.0.2:8789
+    healthcheck:
+      test: ["CMD", "test", "-e", "/run/closed"]
+      interval: 5s
+    dns: ["1.1.1.1", "9.9.9.9"]
+    networks: [inside, outside]
+    # Locks. The two rights count only inside this network, not on this computer.
+    user: "0:0"
+    read_only: true
+    tmpfs: ["/run:size=1m,mode=755,noexec,nosuid,nodev"]
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 32m
+
+  tunnel:
+    profiles: [online]
+    image: sheet-youtube
+    pull_policy: never
+    # Opens nothing before the locks have been tried.
+    command:
+      - sh
+      - -c
+      - python3 checks.py && exec cloudflared tunnel --config /tunnel.yml --metrics 127.0.0.1:20241 --no-autoupdate run
+    restart: unless-stopped
+    init: true
+    environment:
+      TUNNEL_TOKEN: ${TRANSCRIBER_TUNNEL:-}
+      HOME_ADDRESSES: ${HOME_ADDRESSES:-}
+    volumes: ["./tunnel.yml:/tunnel.yml:ro"]
+    network_mode: service:gate
+    depends_on:
+      gate:
+        condition: service_healthy
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
 networks:
   inside:
     internal: true
+    # The gate has to know the address of the AI.
+    ipam:
+      config: [{ subnet: 10.89.0.0/29 }]
   outside:
+    # The rules of the gate are for IPv4.
+    enable_ipv6: false

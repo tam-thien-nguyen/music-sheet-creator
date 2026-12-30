@@ -1,0 +1,5 @@
+# Where the tunnel leads: to the program in this container, and only for the sound of a video.
+ingress:
+  - path: ^/sound/[A-Za-z0-9_-]{11}$
+    service: http://127.0.0.1:8788
+  - service: http_status:404

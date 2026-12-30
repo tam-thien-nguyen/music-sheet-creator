@@ -11,8 +11,9 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
-from checks import home, locks, passes
-from youtube import NoSound, download
+from checks import is_closed
+from tunnel import Tunnel
+from youtube import NoSound, download, works
 
 PORT = 8788
 TYPES = {".m4a": "audio/mp4", ".webm": "audio/webm"}
@@ -23,9 +24,11 @@ AT_ONCE = 2
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, key):
+    def __init__(self, address, key, doubt=lambda: None):
+        """`doubt` hears of every video that did not come."""
         super().__init__(address, Handler)
         self.key = key
+        self.doubt = doubt
         self.slots = threading.BoundedSemaphore(AT_ONCE)
 
 
@@ -46,6 +49,8 @@ class Handler(BaseHTTPRequestHandler):
                 sound = download(video[1], folder)
             except NoSound as problem:
                 print(f"{video[1]}: {problem}")
+                if problem.code == "download":
+                    self.server.doubt()
                 return self.refuse(422, problem.code)
             self.send(sound)
 
@@ -75,15 +80,20 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    key = os.environ["YOUTUBE_KEY"]
+    # yt-dlp runs code that comes from YouTube, so it does not find these in its environment.
+    key = os.environ.pop("YOUTUBE_KEY")
+    token = os.environ.pop("YOUTUBE_TUNNEL", "")
     if len(key) < 32:
         sys.exit("YOUTUBE_KEY phải dài ít nhất 32 ký tự")
-    # No door is opened in a container that is not locked.
-    if not all([passes("Container bị khoá quyền", locks), passes("Không gọi được mạng trong nhà", home)]):
+    if not is_closed():
         sys.exit(1)
+    tunnel = Tunnel(token, works) if token else None
     # Without LISTEN only cloudflared, in the same container, can ask.
-    server = Server((os.environ.get("LISTEN", "127.0.0.1"), PORT), key)
+    address = os.environ.get("LISTEN", "127.0.0.1"), PORT
+    server = Server(address, key, tunnel.doubt) if tunnel else Server(address, key)
     print("Sẵn sàng nhận link YouTube")
+    if tunnel:
+        threading.Thread(target=tunnel.run, daemon=True).start()
     server.serve_forever()
 
 

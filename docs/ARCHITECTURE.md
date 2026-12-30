@@ -81,8 +81,9 @@ Bây giờ mới có một máy, nên Worker chỉ biết một địa chỉ, `T
 - **Khi cả hai cùng bật**, [Cloudflare tự chọn máy](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-availability/), không chia đều và không cho mình chọn. Vì vậy hai máy phải chạy cùng một image và cùng cấu hình.
 - **Một image cho cả chip Intel và chip Apple**, tức là `linux/amd64` cho NAS và `linux/arm64` cho Mac đời mới. Image dựng từ Alpine Linux, nơi Python và Node có sẵn bản cho cả hai. Không có ffmpeg, vì trình duyệt tự tách tiếng.
 - **Đường hầm chỉ chuyển máy khi `cloudflared` mất kết nối.** NAS còn bật mà yt-dlp lỗi thì Cloudflare vẫn gửi yêu cầu tới NAS, và link nào cũng hỏng dù máy kia vẫn tốt. Vì vậy `cloudflared` phải dừng khi phần YouTube bị lỗi, và chạy lại khi phần đó hết lỗi.
-- Phần YouTube tự kiểm tra đều đặn, rồi tự bật và tắt `cloudflared`. Cả hai nằm trong cùng một container, nên không cần quyền điều khiển Docker. `depends_on` của Docker Compose không đủ, vì nó chỉ kiểm tra lúc khởi động.
-- **Một video lỗi không phải là máy lỗi.** Video riêng tư hay đã xoá chỉ trả mã lỗi `download`. Chỉ khi video dùng để kiểm tra cũng không tải được nhiều lần liền thì mới dừng `cloudflared`.
+- Phần YouTube tự bật và tắt `cloudflared`, trong `tunnel.py`. Cả hai nằm trong cùng một container, nên không cần quyền điều khiển Docker. `depends_on` của Docker Compose không đủ, vì nó chỉ kiểm tra lúc khởi động.
+- **Một video lỗi không phải là máy lỗi.** Video riêng tư hay đã xoá chỉ trả mã lỗi `download`. Khi có một video lỗi, máy mới thử một video luôn có sẵn, chỉ lấy 10 kB đầu. Ba lần liền đều hỏng thì dừng `cloudflared`, rồi cứ 15 phút thử lại một lần.
+- **Không kiểm tra khi chưa có lý do.** Bản thiết kế đầu ghi là kiểm tra đều đặn, nhưng YouTube chặn nhà nào hỏi quá nhiều. Bị chặn (`blocked`) thì đường hầm vẫn mở: máy kia dùng chung địa chỉ mạng nên cũng bị chặn, và trang cần báo đúng lý do.
 - Cả hai máy cùng dừng thì Worker không gọi được đường hầm và trả `youtube-off`.
 
 **Hai đường hầm, mỗi việc một đường.** Phần YouTube và máy AI dự phòng có khoá Cloudflare Tunnel riêng. Nếu đi chung, yt-dlp lỗi trên mọi máy thì đường hầm đóng, và máy AI vẫn tốt mà không gọi được. Đi riêng thì mỗi phần bật, tắt hoặc chuyển máy mà không ảnh hưởng phần kia. Một máy chạy cả hai phần thì chạy hai `cloudflared`.
@@ -247,12 +248,14 @@ makePdf(score: Score, format: Format): Promise<Blob>
 ```
 
 ```
-POST /api/login             <- { password }
+GET  /api/login             -> { isMember }
+POST /api/login             <- { password }, -> cookie
 GET  /api/youtube/:videoId  -> file tiếng, tên bài nằm trong header
 POST /api/jobs              <- WAV, -> { id }
 GET  /api/jobs/:id          -> 202 khi chưa xong, 200 kèm Transcription, 422 kèm mã lỗi
 ```
 
+- Mọi đường dẫn khác cần cookie, không có thì nhận 401 `login`. `lib/membership.ts` nghe thấy 401 ở bất cứ lời gọi nào thì trang hiện lại ô mật khẩu. Ô đó đứng đúng chỗ của ô dán link. Bài mẫu không cần mật khẩu.
 - `apps/worker/src/protocol.ts` giữ những gì web và Worker phải viết giống nhau: mã lỗi và tên header.
 - `services/youtube` trả lời `GET /sound/:videoId` khi yêu cầu có đúng khoá. Trước khi mở cửa, nó tự kiểm tra các khoá quyền và mạng trong nhà, hỏng thì không chạy. Bình thường chỉ chương trình trong cùng container gọi được nó. `compose.local.yaml` mở thêm một cổng, chỉ cho chính máy đang chạy.
 - Bản gốc phát bằng `HTMLAudioElement`, không giải nén cả bài vào bộ nhớ. Một bài 10 phút giải nén ra khoảng 220 MB.
@@ -355,7 +358,7 @@ Làm giống `karaoke`. Mọi chữ người dùng thấy đều nằm trong `li
 
 - Từ ngoài chỉ vào được đúng một container trên NAS, và container đó không vào được chỗ nào khác. Các lớp chặn nằm ở mục dưới.
 - Không mở cổng nào của router. Cả hai đường hầm chỉ nhận yêu cầu có khoá của Worker. Không đưa trang quản lý DSM ra internet.
-- Mọi API đều cần đăng nhập. Mật khẩu chung đổi lấy một cookie `HttpOnly`, ký bằng khoá sinh từ chính mật khẩu, nên đổi mật khẩu là mọi người phải vào lại. Giới hạn số lần thử theo IP.
+- Mọi API đều cần đăng nhập. Mật khẩu chung đổi lấy một cookie `HttpOnly` dùng được một năm, ký bằng khoá sinh từ chính mật khẩu, nên đổi mật khẩu là mọi người phải vào lại. Mỗi IP được thử 10 lần mỗi phút, và mật khẩu ngắn hơn 12 ký tự thì không ai vào được.
 - Mật khẩu của app, token Hugging Face và khoá của NAS nằm trong secrets của Cloudflare, không vào git và không xuống trình duyệt.
 - NAS chỉ nhận mã video 11 ký tự và tự dựng lại link, không chuyển nguyên chữ người dùng gõ cho yt-dlp.
 - Không có chỗ nào tự tính tiền. Tài khoản Hugging Face miễn phí hết lượt thì bị từ chối, không bị trừ tiền. Không nhập thẻ.
@@ -369,14 +372,16 @@ Yêu cầu của người dùng, không đổi nếu họ chưa đồng ý. Mọ
 | Lớp | Cách làm | Chặn được gì |
 | --- | --- | --- |
 | Đích của đường hầm | file cấu hình nằm sẵn trong image, chỉ có một đích là chương trình YouTube trong chính container đó. Yêu cầu khác nhận 404 | vào DSM, thư mục chung hay máy khác qua đường hầm |
-| Cấu hình đường hầm nằm ở nhà | dùng [đường hầm quản lý bằng file](https://developers.cloudflare.com/tunnel/advanced/local-management/configuration-file/), không dùng loại chỉ có token | người lấy được tài khoản Cloudflare cũng không trỏ đường hầm sang DSM được. Với loại chỉ có token, đích nằm trên Cloudflare và đổi được từ xa |
+| Cấu hình đường hầm nằm ở nhà | dùng [đường hầm quản lý bằng file](https://developers.cloudflare.com/tunnel/advanced/local-management/configuration-file/), tạo bằng `yarn tunnels` | bấm nhầm một ô trên trang Cloudflare. **Không** chặn được người đã lấy tài khoản: `cloudflared` nhận cấu hình mới từ Cloudflare và không có tuỳ chọn từ chối. Người đó bị chặn ở dòng `gate` |
 | Chỉ một container nhận yêu cầu | `cloudflared` và phần YouTube nằm chung một container. Container thứ hai, `gate`, dùng cùng image, chỉ dựng luật chặn ở dòng dưới và không nhận gì từ đâu. Không gắn `docker.sock` | điều khiển các container khác, tức là điều khiển cả NAS |
 | Không thấy file của NAS | không gắn thư mục nào. Ổ đĩa của container chỉ đọc, file tạm nằm trong RAM | đọc, sửa hay xoá dữ liệu trên NAS |
 | Quyền thấp nhất | không phải root, `cap_drop: ALL`, `no-new-privileges`, không `privileged`, không `network_mode: host`, có giới hạn RAM và CPU | leo quyền, làm NAS đứng máy |
-| Không gọi được mạng trong nhà | `gate` giữ mạng của container và chặn trong đó mọi địa chỉ riêng, gồm cả NAS. Phần YouTube dùng chung mạng này, chỉ chạy sau khi đã chặn xong, và không có quyền gỡ luật. `gate` hỏng thì phần YouTube không chạy | dùng container làm bàn đạp sang DSM, router hay máy khác. Mặc định Docker **không** chặn điều này |
+| Không gọi được mạng trong nhà | `gate` giữ mạng của container và chặn trong đó mọi địa chỉ riêng, gồm cả NAS. Phần YouTube dùng chung mạng này, chỉ chạy sau khi đã chặn xong, và không có quyền gỡ luật. `gate` hỏng thì phần YouTube không chạy | dùng container làm bàn đạp sang DSM, router hay máy khác, kể cả khi đường hầm bị trỏ sang chỗ khác từ xa. Mặc định Docker **không** chặn điều này |
 | Chỉ nhận mã video | 11 ký tự, chương trình tự dựng link YouTube | bắt container mở một địa chỉ khác |
 
-Khoá của đường hầm chỉ mở được đường hầm đó. Bản sao model trên NAS nằm ngoài container, và container không thấy nó. Đường hầm của máy AI dự phòng cũng theo hai lớp đầu.
+Khoá của đường hầm chỉ mở được đường hầm đó. Bản sao model trên NAS nằm ngoài container, và container không thấy nó.
+
+Đường hầm của máy AI cũng có đủ các lớp này, với một `gate` riêng trong `services/transcriber/compose.yaml`. `gate` đó để hở đúng một chỗ trong nhà, là cổng 8789 của container AI. Container AI thì vẫn không có đường ra mạng.
 
 **Phải thử, không chỉ tin cấu hình.** Từ trong container, gọi cổng 5000 và 5001 của NAS, trang của router và một máy khác trong nhà: tất cả phải hỏng. Gọi YouTube thì phải được. Thử lại sau mỗi lần cập nhật DSM hay Container Manager. Chưa qua phép thử này thì chưa mở đường hầm.
 
@@ -433,6 +438,9 @@ Bằng cách đọc nguồn gốc:
 - Phải chọn tiếng tối đa hai kênh. Nếu không, yt-dlp lấy bản tiếng vòm: nặng gấp ba, và có khi là AC-3 mà trình duyệt không đọc được.
 - Docker trên Mac trả lời thay cho cả địa chỉ không có máy nào. Vì vậy khi chưa có luật chặn, phép thử mạng trong nhà trên Mac luôn hỏng.
 - `gate` trong `services/youtube` chặn được container vào mạng trong nhà mà vẫn để nó ra internet. Đã thử trên Mac: có luật thì qua phép thử, gỡ luật thì hỏng, phần YouTube không tự gỡ được, và khởi động lại thì luật tự trở lại. Docker trên Mac không cần chỉnh gì thêm.
+- Từ container đường hầm của máy AI trên Mac: gọi được đúng cổng 8789 của AI và internet, không gọi được cổng khác của AI, Mac, router. Cũng những địa chỉ đó, một container không có `gate` thì gọi được. Luật chặn không tự gỡ được, vì container không có quyền nào.
+- Cả đường đi qua Cloudflare chạy được ngày 30/12/2026, từ tên miền thật tới Mac: đăng nhập, gửi một file dài 4 phút 25 giây, ra sheet, và lấy tiếng một video YouTube 10 phút rưỡi trong 16 giây. Gọi thẳng vào đường hầm mà không có khoá thì nhận 401, đường dẫn khác thì 404. Bài đó AI đã nghe trước, nên chưa đo thời gian chờ của bài mới.
+- `cloudflared` nhận cấu hình gửi từ Cloudflare cả khi chạy bằng file, theo [mã nguồn](https://github.com/cloudflare/cloudflared/blob/master/orchestration/orchestrator.go) đọc ngày 30/12/2026. Chưa thử đổi thật từ xa.
 - Không đặt luật chặn trong tường lửa của NAS được. DSM đưa luật viết vào `INPUT` sang một danh sách riêng, `DOCKER-USER` không có tác dụng, và nhân Linux của NAS này không có bảng `raw`. [Một báo cáo](https://github.com/telnetdoogie-labs/synology-docker/issues/134) đo được rằng DSM dựng lại tường lửa khoảng 6 giây sau mỗi lần container khởi động hay dừng.
 - ZeroGPU cho tài khoản miễn phí tạo 2 Space, nếu đã xác nhận email và tài khoản trên 30 ngày. Mỗi ngày có 5 phút GPU. Hỗ trợ đúng PyTorch 2.8.0 và Python 3.10.13 mà model dùng được.
 - Gradio có API hai bước: gửi yêu cầu để lấy mã, rồi dùng mã đó lấy kết quả. Nó giữ các kết quả gần nhất trong bộ nhớ.
@@ -448,7 +456,8 @@ Bằng cách đọc nguồn gốc:
 - **5 phút GPU mỗi ngày được mấy bài.** Với SheetSage2, bản demo ở trên xin tối đa khoảng 2 phút cho bài 4 phút, tức là ít nhất 2 bài mỗi ngày. Số đó gồm cả lúc vẽ PDF và tạo tiếng piano mà app không cần. Với Transkun, một demo khác ghi 10–15 giây cho bài 5 phút.
 - Worker gửi WAV tới một Space để riêng tư bằng token, và Space tự thức dậy sau khi ngủ.
 - `transcriber` chạy được trên máy ở nhà, và tốc độ khi máy không có GPU NVIDIA, gồm cả Mac.
-- **`services/youtube` trên hai máy cùng lúc**: chuyển máy khi một máy tắt, và dừng `cloudflared` khi yt-dlp lỗi.
+- **`services/youtube` trên hai máy cùng lúc**: chuyển máy khi một máy tắt. Việc dừng `cloudflared` khi yt-dlp lỗi mới có test, chưa gặp lỗi thật.
+- Hai container của phần YouTube tự chạy lại đúng thứ tự sau khi NAS khởi động lại.
 - Tách tiếng, nghe sheet và tải PDF trên iPhone, và trên Safari hay Firefox nói chung. Nút gạt im lặng của iPhone có thể làm mất tiếng.
 
 ## Rủi ro
@@ -476,6 +485,6 @@ Bằng cách đọc nguồn gốc:
 4. ~~Web với dữ liệu mẫu~~: đã xong, với hai bài đã hết bản quyền trong `lib/sample.ts`. Nút đổi sang bản thu gốc cần file nhạc, nên nối vào ở bước 5.
 5. **Nối thật**, từng phần:
    - ~~Link YouTube và file nhạc trên máy của mình~~: đã xong. Web lấy tiếng qua Worker và `services/youtube`, rồi phát bản gốc.
-   - **Đưa lên mạng**: đăng nhập, `cloudflared` trong container YouTube, tự kiểm tra đều đặn. Worker chưa có đăng nhập, nên **chưa được deploy**.
+   - ~~Đưa lên mạng~~: đã xong ngày 30/12/2026, theo [ONLINE.md](ONLINE.md). Cả hai phần ở nhà đang chạy trên Mac. Còn đưa phần YouTube sang NAS.
    - ~~Nối AI trên máy của mình~~: đã xong. `services/transcriber`, tách tiếng ra WAV, và nút đổi giữa sheet và bản gốc ngay tại chỗ đang nghe.
 6. ~~Sửa nốt, hợp âm, vạch nhịp, có hoàn tác~~: đã xong, làm trước bước 5 trong lúc chờ tài khoản Hugging Face.

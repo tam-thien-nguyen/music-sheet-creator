@@ -6,7 +6,7 @@ Web app làm sheet piano từ link YouTube, file nhạc hoặc video. Kết qu�
 
 Bước 3 (`packages/score`), bước 4 (`apps/web` với bài mẫu), bước 6 (sửa sheet) và nửa NAS của bước 2 (`services/youtube`) đã xong. Các bước nằm ở cuối tài liệu thiết kế.
 
-- **Bước 5 đang làm**: link YouTube, file nhạc và AI đã chạy trên máy. Còn đưa lên mạng (đăng nhập, `cloudflared`). Worker chưa có đăng nhập, nên chưa được deploy.
+- **Bước 5 đang làm**: app đã lên mạng ngày 30/12/2026, theo [docs/ONLINE.md](docs/ONLINE.md). Phần YouTube và AI đang chạy trên Mac, mỗi phần một đường hầm. Còn đưa phần YouTube sang NAS. Đưa bản mới lên bằng `yarn online`, và hỏi trước khi chạy lệnh này.
 - **Nửa Hugging Face của bước 2** chờ đến khoảng 29/1/2027.
 - **Cần người dùng cho bước 2**: tài khoản Hugging Face đã xác nhận email và trên 30 ngày (tạo khoảng 29/12/2026). Họ tự đăng nhập và tự thao tác trên NAS, Claude chỉ đưa từng bước.
 

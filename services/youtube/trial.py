@@ -8,10 +8,8 @@ import tempfile
 import time
 
 from checks import home, locks, passes
-from youtube import download
+from youtube import ALWAYS_THERE, download
 
-# Big Buck Bunny by the Blender Foundation, CC BY 3.0, ten and a half minutes.
-VIDEO = "aqz-KE-bpKQ"
 # DSM rebuilds its firewall about six seconds after a container has started. Rules must still be there after that.
 SETTLED = 15
 
@@ -28,7 +26,7 @@ def sound():
     """The size of the sound and how long it took."""
     with tempfile.TemporaryDirectory() as folder:
         start = time.monotonic()
-        size = os.path.getsize(download(VIDEO, folder).path)
+        size = os.path.getsize(download(ALWAYS_THERE, folder).path)
         return [], f"{size / 1e6:.1f} MB, {time.monotonic() - start:.0f} giây"
 
 

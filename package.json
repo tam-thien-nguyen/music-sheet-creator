@@ -9,6 +9,8 @@
   "scripts": {
     "dev": "yarn workspaces foreach -Api --include '@music-sheet-creator/{web,worker}' run dev",
     "youtube": "docker compose --env-file .env -f services/youtube/compose.yaml -f services/youtube/compose.local.yaml up --build",
+    "tunnels": "sh services/tunnels.sh",
+    "online": "yarn build && yarn workspace @music-sheet-creator/worker wrangler deploy --secrets-file ../../.env.online",
     "transcriber": "docker compose --env-file .env -f services/transcriber/compose.yaml up --build",
     "build": "yarn workspace @music-sheet-creator/web build",
     "lint": "eslint",
